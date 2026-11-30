@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** saving an open file with Windows (CRLF) line endings was taken for a change
+  made outside the editor: every save dropped the type caches and inspected every open
+  file again, and so did closing the file. A save is now recognised whatever the file's
+  line endings are.
+
 ## 0.14.0 — 2026-11-27
 
 - **Class aliases.** A class `class_alias('Real\Name', 'Alias\Name')` makes (its names

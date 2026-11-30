@@ -467,6 +467,13 @@ fn saving_an_open_buffer_keeps_the_caches() {
     assert!(engine.wait_idle(WAIT));
     assert_eq!(engine.modification_count(), before, "a save changes nothing the engine answers from");
 
+    // Saved with Windows line endings: the buffer's are `\n` whatever the
+    // file's are, and it is still the same text.
+    std::fs::write(&shop, typed.replace('\n', "\r\n")).unwrap();
+    engine.files_changed(std::slice::from_ref(&shop), &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert_eq!(engine.modification_count(), before, "a save with CRLF line endings is a save too");
+
     // Written by something else: the file on disk differs from the buffer.
     std::fs::write(&shop, SHOP.replace("Shop", "Store")).unwrap();
     engine.files_changed(std::slice::from_ref(&shop), &[]);

@@ -292,9 +292,9 @@ impl Server {
                     }
                 }
                 recv(events) -> event => {
-                    if let Ok(event) = event {
-                        self.event(event);
-                    }
+                    // Disconnected, every `select!` would return at once.
+                    let Ok(event) = event else { return Ok(()) };
+                    self.event(event);
                 }
             }
         }

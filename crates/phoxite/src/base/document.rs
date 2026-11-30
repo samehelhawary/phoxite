@@ -108,6 +108,12 @@ fn normalize(text: &str) -> String {
     if text.contains('\r') { text.replace("\r\n", "\n") } else { text.to_owned() }
 }
 
+/// Whether a file's text on disk is what a document holds: the document's
+/// line endings are `\n`, whatever the file's are.
+pub(crate) fn same_text(disk: &str, document: &str) -> bool {
+    if disk.contains('\r') { disk.replace("\r\n", "\n") == document } else { disk == document }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

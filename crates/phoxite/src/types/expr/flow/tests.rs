@@ -53,6 +53,25 @@ fn many_optional_keys_stay_small() {
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
+/// Loops nested deep don't multiply the passes of every level: each
+/// level's types settle after a few passes whatever the depth.
+#[test]
+fn deeply_nested_loops_stay_fast() {
+    for depth in [8, 12, 16] {
+        // Each level keeps changing the types the level outside sees.
+        let mut body = String::from("$x = 0;\n$a = [];\n");
+        for i in 0..depth {
+            body.push_str(&format!("foreach ($rows{i} as $k{i} => $v{i}) {{ $x = [$x, $v{i}]; $a[] = $x;\n"));
+        }
+        body.push_str(&"}\n".repeat(depth));
+        body.push_str("$x/*|*/;");
+        let started = std::time::Instant::now();
+        assert!(crate::types::expr::tests::type_at_caret(&body).is_some(), "depth {depth}");
+        let elapsed = started.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(5), "depth {depth}: {elapsed:?}");
+    }
+}
+
 #[test]
 fn definitions() {
     check(&[

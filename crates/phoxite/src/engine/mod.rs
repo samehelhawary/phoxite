@@ -52,6 +52,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::base::document::same_text;
 use crate::base::event::ServerStatus;
 use crate::base::settings::{Detection, FrameworkSettings, LaravelSettings};
 use crate::base::{CancellationToken, DocId, IdeError, IdeEvent, IdeResult, Pos, ServerId, SharedSink};
@@ -909,7 +910,8 @@ impl PhpEngine {
             .iter()
             .filter(|path| {
                 self.open_document(path).is_some_and(|document| {
-                    !document.embedded && std::fs::read_to_string(path).is_ok_and(|disk| *disk == *document.text)
+                    !document.embedded
+                        && std::fs::read_to_string(path).is_ok_and(|disk| same_text(&disk, &document.text))
                 })
             })
             .collect();
@@ -995,8 +997,8 @@ impl PhpEngine {
         // edited since its declarations were last compared (saved and closed
         // before its own inspection ran), they may not have seen the edit.
         let edited = self.shared.unsettled.lock().remove(&doc).is_some();
-        let unsaved =
-            !closed.embedded && std::fs::read_to_string(&closed.path).map_or(true, |disk| *disk != *closed.text);
+        let unsaved = !closed.embedded
+            && std::fs::read_to_string(&closed.path).map_or(true, |disk| !same_text(&disk, &closed.text));
         if edited || unsaved {
             self.shared.inspect_open_documents();
         }
