@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.1 — 2026-11-30
 
 - **Fixed:** saving an open file with Windows (CRLF) line endings was taken for a change
   made outside the editor: every save dropped the type caches and inspected every open
