@@ -11,6 +11,11 @@
   said. `phoxite/laravel/generationContext` carries `frameworkMissing` too, and the
   OpenIDEA plugin's **Show Eloquent Model…** and the model pickers of its **Generate…**
   say why a model may not be listed.
+- **Fixed:** in OpenIDEA, the Laravel Routes and Eloquent Model tool windows opened
+  before the server had started (as when the IDE restores them at start-up) showed
+  "Phoxite is not running" as an error and kept it until a PHP file changed. The view
+  now says what it waits for, has a Refresh button, and is read again by itself once
+  the server reports problems.
 
 ## 0.14.1 — 2026-11-30
 
