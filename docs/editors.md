@@ -216,7 +216,7 @@ The data behind the Laravel tools of the VS Code extension is there for any clie
 | --- | --- | --- |
 | `phoxite/laravel/status` | | `{ laravel }`: a Laravel project is open |
 | `phoxite/laravel/routes` | `query` | the routes matching every term of `query` (all when empty) |
-| `phoxite/laravel/modelView` | `class` | the model's table, key, columns, relations, scopes, accessors and related classes |
+| `phoxite/laravel/modelView` | `class` | the model's table, key, columns, relations, scopes, accessors and related classes; `frameworkMissing` when Laravel's classes are not installed (no `vendor/`), so the relations and accessors are not known |
 | `phoxite/laravel/addColumns` | `class`, `columns` (`{ name, ty, nullable }`), `fillable` | an edit: a migration, and `$fillable` |
 | `phoxite/laravel/artisanCommands` | | the commands with their arguments and options, or `null` |
 | `phoxite/laravel/generationContext` | | the namespace, modules, models and generators, or `null` |

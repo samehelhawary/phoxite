@@ -28,12 +28,23 @@ impl Project {
     /// [`app`](Self::app) with `files` written (over the fixture's) before
     /// the engine opens it.
     pub(super) fn app_with(files: &[(&str, &str)]) -> Self {
+        Self::open_app(files, true)
+    }
+
+    /// The fixture app as a checkout before `composer install`: no `vendor/`.
+    pub(super) fn app_without_vendor() -> Self {
+        Self::open_app(&[], false)
+    }
+
+    fn open_app(files: &[(&str, &str)], vendor: bool) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let base = dunce::canonicalize(tmp.path()).unwrap();
         let root = base.join("project");
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
         copy_dir(&fixtures.join("laravel-app"), &root);
-        copy_dir(&fixtures.join("laravel-stubs"), &root.join("vendor"));
+        if vendor {
+            copy_dir(&fixtures.join("laravel-stubs"), &root.join("vendor"));
+        }
         for (rel, text) in files {
             let path = root.join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -86,6 +86,10 @@ struct Model {
     primary_key: String,
     key_type: String,
     schema_certain: bool,
+    /// Laravel's classes are not installed: the relations and accessors are not known.
+    /// A server before 0.14.2 doesn't say.
+    #[serde(default)]
+    framework_missing: bool,
     columns: Vec<Column>,
     relations: Vec<Relation>,
     scopes: Vec<Member>,
@@ -257,13 +261,18 @@ pub fn render(ctx: &Invocation) -> Result<View, Error> {
         .collect();
     group(&mut items, "related", "Related classes", related);
 
-    let mut status = format!(
+    // First, so a narrow view still shows it: it is why the view lists less than the model has.
+    let mut status = String::new();
+    if model.framework_missing {
+        status.push_str("Laravel is not installed (run composer install): relations and accessors are not shown · ");
+    }
+    status.push_str(&format!(
         "{} · table {} · key {} ({})",
         server::short_name(&model.class),
         model.table,
         model.primary_key,
         model.key_type
-    );
+    ));
     if !model.schema_certain {
         status.push_str(" · no migration creates the table: the columns are a guess");
     }
@@ -400,6 +409,19 @@ mod tests {
         // Another project's view shows its own model, or none.
         mock.set_project_root(Some("/other"));
         assert!(matches!(render(&mock.invocation()).unwrap().body, Body::Message(_)));
+    }
+
+    #[test]
+    fn the_view_says_when_laravel_is_not_installed() {
+        // Without `vendor/` the server knows no relation or accessor: the view says why
+        // it lists less than the model has, before anything a narrow view would cut.
+        let mock = mock();
+        let model = MODEL.replace(r#""schemaCertain":true"#, r#""schemaCertain":true,"frameworkMissing":true"#);
+        mock.set_language_server_response(server::SERVER, "phoxite/laravel/modelView", &model);
+        lens(&mock.invocation(), Some(r#"["App\\Models\\Post"]"#)).unwrap();
+        let status = render(&mock.invocation()).unwrap().status.unwrap();
+        assert!(status.starts_with("Laravel is not installed (run composer install)"), "{status}");
+        assert!(status.ends_with("Post · table posts · key id (int)"), "{status}");
     }
 
     #[test]

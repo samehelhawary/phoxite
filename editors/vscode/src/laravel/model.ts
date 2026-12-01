@@ -66,6 +66,8 @@ export interface ModelView {
   incrementing: boolean;
   /** The columns are known for certain (a migration creates the table). */
   schemaCertain: boolean;
+  /** Laravel's classes are not installed: the relations and accessors are not known. */
+  frameworkMissing?: boolean;
   columns: ModelColumn[];
   relations: ModelRelation[];
   scopes: ModelMember[];

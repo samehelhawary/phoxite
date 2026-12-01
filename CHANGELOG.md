@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed:** the Eloquent model view of a project whose dependencies are not installed
+  (no `vendor/`) listed no relations and no accessors, as if the model had none. The view
+  now says that Laravel is not installed and that `composer install` is needed; the
+  answer of `phoxite/laravel/modelView` carries it as `frameworkMissing`.
+
 ## 0.14.1 — 2026-11-30
 
 - **Fixed:** saving an open file with Windows (CRLF) line endings was taken for a change
