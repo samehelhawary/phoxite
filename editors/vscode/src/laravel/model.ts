@@ -207,6 +207,8 @@ export interface GenerationContext {
   defaultModule: string | null;
   /** The project's Eloquent models (FQNs). */
   models: string[];
+  /** Laravel's classes are not installed: `models` lacks those extending a framework class other than `Model`. */
+  frameworkMissing?: boolean;
   generators: Generator[];
 }
 

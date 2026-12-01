@@ -269,6 +269,7 @@ fn the_generation_context_lists_modules_and_models() {
     assert_eq!(context.modules, ["Billing"]);
     assert_eq!(context.default_module.as_deref(), Some("Billing"));
     assert_eq!(context.models, ["App\\Models\\Comment", "App\\Models\\Post", "App\\Models\\Tag", "App\\Models\\User"]);
+    assert!(!context.framework_missing);
     let ids: Vec<&str> = context.generators.iter().map(|g| g.id.as_str()).collect();
     assert_eq!(ids[0], "model");
     // Livewire isn't installed in the fixture: no Livewire generator.

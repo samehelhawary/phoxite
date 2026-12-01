@@ -157,6 +157,13 @@ fn model_view_says_when_laravel_is_not_installed() {
     assert!(view.framework_missing);
     assert!(view.relations.is_empty(), "{:?}", view.relations);
     assert!(view.columns.iter().any(|column| column.name == "title"));
+
+    // The models offered lack `User`, which extends a class of the framework: the
+    // context says the list is short.
+    let context = project.engine.laravel_generation_context().unwrap();
+    assert!(context.framework_missing);
+    assert!(context.models.iter().any(|model| model == POST_CLASS));
+    assert!(!context.models.iter().any(|model| model == "App\\Models\\User"), "{:?}", context.models);
 }
 
 #[test]
