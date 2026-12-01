@@ -6,6 +6,10 @@
   (no `vendor/`) listed no relations and no accessors, as if the model had none. The view
   now says that Laravel is not installed and that `composer install` is needed; the
   answer of `phoxite/laravel/modelView` carries it as `frameworkMissing`.
+- **Fixed:** in such a project the models offered lacked those that extend a class of the
+  framework other than `Model` (`User`, which extends `Authenticatable`), with nothing
+  said. `phoxite/laravel/generationContext` carries `frameworkMissing` too, and the
+  OpenIDEA plugin's **Show Eloquent Model…** says why a model may not be listed.
 
 ## 0.14.1 — 2026-11-30
 

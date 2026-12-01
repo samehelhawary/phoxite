@@ -7,7 +7,7 @@
 use crate::edit::{self, Applied};
 use crate::server::{self, Place, Target};
 use openidea_plugin::views::{Body, Button, TreeItem, View, ViewEvent};
-use openidea_plugin::{Error, Invocation, PickItem, host};
+use openidea_plugin::{Error, Invocation, NotificationLevel, PickItem, host};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -162,16 +162,35 @@ pub fn lens(ctx: &Invocation, arg: Option<&str>) -> Result<(), Error> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Models {
     models: Vec<String>,
+    /// Laravel's classes are not installed: the models extending a framework class other
+    /// than `Model` (`User`) are not among `models`. A server before 0.14.2 doesn't say.
+    #[serde(default)]
+    framework_missing: bool,
 }
+
+const NOT_INSTALLED: &str = "Laravel is not installed";
+/// Why the models offered are fewer than the project has.
+const MODELS_MISSING: &str = "Run composer install: until then, a model that extends a class of the framework \
+                              other than Model (User, which extends Authenticatable) is not listed.";
 
 /// Show Eloquent Model…: pick one of the project's models.
 pub fn pick(ctx: &Invocation) -> Result<(), Error> {
     let context: Option<Models> = server::request(ctx, "generationContext", json!({}))?;
-    let models = context.ok_or_else(|| Error::Invalid("This is not a Laravel project".into()))?.models;
+    let Models { models, framework_missing } =
+        context.ok_or_else(|| Error::Invalid("This is not a Laravel project".into()))?;
     if models.is_empty() {
-        return Err("This project has no Eloquent models".into());
+        return Err(if framework_missing {
+            Error::Invalid(format!("No Eloquent models were found. {NOT_INSTALLED}: run composer install"))
+        } else {
+            "This project has no Eloquent models".into()
+        });
+    }
+    // Beside the list, not instead of it: the models it does have can still be shown.
+    if framework_missing {
+        host::notify(NotificationLevel::Warning, NOT_INSTALLED, MODELS_MISSING);
     }
     let items: Vec<PickItem> = models
         .iter()
@@ -409,6 +428,42 @@ mod tests {
         // Another project's view shows its own model, or none.
         mock.set_project_root(Some("/other"));
         assert!(matches!(render(&mock.invocation()).unwrap().body, Body::Message(_)));
+    }
+
+    #[test]
+    fn the_picker_says_when_laravel_is_not_installed() {
+        // Without `vendor/` the server doesn't know that `User` is a model. The picker
+        // still offers the models it has, and says why one may not be among them.
+        let context = |missing: bool| format!(r#"{{"models":["App\\Models\\Post"],"frameworkMissing":{missing}}}"#);
+        let mock = mock();
+        mock.set_language_server_response(server::SERVER, "phoxite/laravel/generationContext", &context(true));
+        mock.set_language_server_response(server::SERVER, "phoxite/laravel/modelView", MODEL);
+        mock.answer_next_prompt(Some(&["App\\Models\\Post"]));
+        pick(&mock.invocation()).unwrap();
+        assert_eq!(mock.storage()["model:/project"], "App\\Models\\Post");
+        let said = mock.notifications();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].title, "Laravel is not installed");
+        assert!(said[0].body.contains("composer install") && said[0].body.contains("User"), "{}", said[0].body);
+
+        // With Laravel installed, and with a server that doesn't say, nothing is said.
+        for answer in [context(false), r#"{"models":["App\\Models\\Post"]}"#.to_owned()] {
+            let mock = self::mock();
+            mock.set_language_server_response(server::SERVER, "phoxite/laravel/generationContext", &answer);
+            mock.set_language_server_response(server::SERVER, "phoxite/laravel/modelView", MODEL);
+            mock.answer_next_prompt(Some(&["App\\Models\\Post"]));
+            pick(&mock.invocation()).unwrap();
+            assert!(mock.notifications().is_empty());
+        }
+
+        // No model at all: the error says why instead of "no Eloquent models".
+        let mock = self::mock();
+        mock.set_language_server_response(
+            server::SERVER,
+            "phoxite/laravel/generationContext",
+            r#"{"models":[],"frameworkMissing":true}"#,
+        );
+        assert!(matches!(pick(&mock.invocation()), Err(Error::Invalid(m)) if m.contains("composer install")));
     }
 
     #[test]

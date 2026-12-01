@@ -284,6 +284,14 @@ impl PhpEngine {
     }
 
     /// Where class `model` is declared.
+    /// Laravel's own classes are not in the index: the project's dependencies are not
+    /// installed (no `vendor/`). What is found by looking a framework class up (a
+    /// relation, an accessor returning `Attribute`, a model extending a framework class
+    /// other than `Model`) is then not recognized.
+    pub(crate) fn laravel_framework_missing(&self) -> bool {
+        self.resolver().class_model(MODEL).is_none()
+    }
+
     pub(crate) fn class_location(&self, model: &ClassModel) -> Option<ModelLocation> {
         let path = self.class_path(&model.class, Path::new(""), &FileSummary::default())?;
         Some(ModelLocation { path, range: model.class.name_loc.range })
@@ -428,7 +436,7 @@ impl PhpEngine {
             key_type: scalar(&model, "keyType").unwrap_or_else(|| "int".to_owned()),
             incrementing: scalar(&model, "incrementing").is_none_or(|value| !value.eq_ignore_ascii_case("false")),
             schema_certain: facts.schema_certain(&table),
-            framework_missing: resolver.class_model(MODEL).is_none(),
+            framework_missing: self.laravel_framework_missing(),
             class: fqn,
             name: short,
             table,

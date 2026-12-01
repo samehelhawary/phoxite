@@ -219,7 +219,7 @@ The data behind the Laravel tools of the VS Code extension is there for any clie
 | `phoxite/laravel/modelView` | `class` | the model's table, key, columns, relations, scopes, accessors and related classes; `frameworkMissing` when Laravel's classes are not installed (no `vendor/`), so the relations and accessors are not known |
 | `phoxite/laravel/addColumns` | `class`, `columns` (`{ name, ty, nullable }`), `fillable` | an edit: a migration, and `$fillable` |
 | `phoxite/laravel/artisanCommands` | | the commands with their arguments and options, or `null` |
-| `phoxite/laravel/generationContext` | | the namespace, modules, models and generators, or `null` |
+| `phoxite/laravel/generationContext` | | the namespace, modules, models and generators, or `null`; `frameworkMissing` when Laravel's classes are not installed, so the models extending a framework class other than `Model` are not among them |
 | `phoxite/laravel/generateClass` | `spec` (`{ generator, name, module, model, … }`) | an edit |
 | `phoxite/laravel/newModel` | `spec` (`{ name, fields, relations, indexes, migration, factory, … }`) | an edit |
 | `phoxite/laravel/createTranslation` | `key`, `texts` (`{ locale, text }`) | an edit |

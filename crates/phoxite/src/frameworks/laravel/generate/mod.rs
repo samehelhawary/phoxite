@@ -125,6 +125,11 @@ pub struct GenerationContext {
     pub default_module: Option<String>,
     /// The project's Eloquent models (FQNs, sorted).
     pub models: Vec<String>,
+    /// Laravel's own classes are not in the index (`vendor/` is missing), so `models`
+    /// lacks those that extend a framework class other than `Model`: `User`, which
+    /// extends `Illuminate\Foundation\Auth\User`.
+    #[serde(default)]
+    pub framework_missing: bool,
     /// The built-in generators ([`generators`]), then the code generations
     /// of the project's `ide.json` files.
     pub generators: Vec<GeneratorInfo>,
@@ -414,6 +419,7 @@ impl PhpEngine {
             modules,
             default_module,
             models: self.laravel_models(),
+            framework_missing: self.laravel_framework_missing(),
             generators: generators()
                 .into_iter()
                 .filter(|generator| project.packages.livewire || generator.id != LIVEWIRE_GENERATOR)
