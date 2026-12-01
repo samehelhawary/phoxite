@@ -124,6 +124,7 @@ export function modelDetails(view: ModelView): string {
 <span><span class="label">Table:</span> <code>${escapeHtml(view.table)}</code></span>
 <span><span class="label">Primary key:</span> <code>${escapeHtml(`${view.primaryKey} (${view.keyType})`)}</code>${view.incrementing ? detail("auto-increment") : ""}</span>
 </div>
+${view.frameworkMissing ? `<p class="hint">Laravel is not installed in this project (run <code>composer install</code>): the relations and accessors of the model are not shown.</p>` : ""}
 ${view.schemaCertain ? "" : `<p class="hint">The columns may be incomplete: no migration creating the table was fully understood.</p>`}
 ${section(
   "Columns",

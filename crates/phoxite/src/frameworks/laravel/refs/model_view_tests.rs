@@ -63,6 +63,7 @@ fn model_view_shows_the_table_columns_members_and_related_classes() {
     assert_eq!((view.class.as_str(), view.name.as_str(), view.table.as_str()), (POST_CLASS, "Post", "posts"));
     assert_eq!((view.primary_key.as_str(), view.key_type.as_str(), view.incrementing), ("id", "int", true));
     assert!(view.schema_certain);
+    assert!(!view.framework_missing);
     let location = view.location.as_ref().unwrap();
     assert_eq!(
         project.describe(&location.path, location.range),
@@ -145,6 +146,17 @@ fn model_view_shows_the_table_columns_members_and_related_classes() {
     assert!(project.engine.laravel_model_view("App\\Policies\\PostPolicy").is_none());
     assert!(project.engine.laravel_model_view("Illuminate\\Database\\Eloquent\\Model").is_none());
     assert!(project.engine.laravel_model_view("App\\Nope").is_none());
+}
+
+#[test]
+fn model_view_says_when_laravel_is_not_installed() {
+    // Without `vendor/` a relation's class is unknown, so the view lists less than the
+    // model has. It says so instead of passing for the whole model.
+    let project = Project::app_without_vendor();
+    let view = project.engine.laravel_model_view(POST_CLASS).expect("a model view");
+    assert!(view.framework_missing);
+    assert!(view.relations.is_empty(), "{:?}", view.relations);
+    assert!(view.columns.iter().any(|column| column.name == "title"));
 }
 
 #[test]

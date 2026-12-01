@@ -66,6 +66,12 @@ pub struct ModelView {
     /// Whether the columns are known for certain (see
     /// [`LaravelFacts::schema_certain`](crate::summary::LaravelFacts::schema_certain)).
     pub schema_certain: bool,
+    /// Laravel's own classes are not in the index (`vendor/` is missing: the project's
+    /// dependencies are not installed). The relations, the accessors returning `Attribute`
+    /// and the models extending a framework class other than `Model` are then not
+    /// recognized, so what the view lists is incomplete.
+    #[serde(default)]
+    pub framework_missing: bool,
     pub columns: Vec<ModelColumn>,
     pub relations: Vec<ModelRelationItem>,
     pub scopes: Vec<ModelMember>,
@@ -422,6 +428,7 @@ impl PhpEngine {
             key_type: scalar(&model, "keyType").unwrap_or_else(|| "int".to_owned()),
             incrementing: scalar(&model, "incrementing").is_none_or(|value| !value.eq_ignore_ascii_case("false")),
             schema_certain: facts.schema_certain(&table),
+            framework_missing: resolver.class_model(MODEL).is_none(),
             class: fqn,
             name: short,
             table,
