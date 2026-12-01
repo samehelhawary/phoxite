@@ -47,6 +47,10 @@ struct Context {
     modules: Vec<String>,
     default_module: Option<String>,
     models: Vec<String>,
+    /// Laravel's classes are not installed: the models extending a framework class other
+    /// than `Model` (`User`) are not among `models`. A server before 0.14.2 doesn't say.
+    #[serde(default)]
+    framework_missing: bool,
     generators: Vec<Generator>,
 }
 
@@ -175,7 +179,18 @@ pub fn generate(ctx: &Invocation) -> Result<(), Error> {
     let (mut model, mut related) = (String::new(), String::new());
     if wants("model") {
         if pivot && context.models.len() < 2 {
-            return Err(Error::Invalid("A pivot table needs two Eloquent models, and this project has fewer".into()));
+            let mut message = "A pivot table needs two Eloquent models, and this project has fewer".to_owned();
+            if context.framework_missing {
+                message = format!(
+                    "A pivot table needs two Eloquent models, and fewer were found. {}: run composer install",
+                    crate::model::NOT_INSTALLED
+                );
+            }
+            return Err(Error::Invalid(message));
+        }
+        // Once for the model and the related model: both are picked from the same list.
+        if context.framework_missing {
+            crate::model::warn_models_missing();
         }
         let all: Vec<&String> = context.models.iter().collect();
         let (title, none) = if pivot { ("The first model", None) } else { ("The model", Some("No model")) };
@@ -501,6 +516,50 @@ mod tests {
         let project = mock.invocation().project().unwrap();
         assert_eq!(project.read_file("/project/app/Made.php").unwrap(), "<?php // made\n");
         assert_eq!(mock.opened_locations(), [("/project/app/Made.php".to_owned(), 0, 0)]);
+    }
+
+    #[test]
+    fn a_generator_says_when_laravel_is_not_installed_before_its_model_is_picked() {
+        // Without `vendor/` the server doesn't know that `User` is a model: the pickers
+        // of a generator offer the models it has, and say once why one may be missing.
+        let context = |models: &str, missing: bool| {
+            CONTEXT
+                .replace(r#""models":["App\\Models\\Post","App\\Models\\User"]"#, &format!(r#""models":{models}"#))
+                .replace(
+                    r#""defaultModule":"Billing""#,
+                    &format!(r#""defaultModule":"Billing","frameworkMissing":{missing}"#),
+                )
+        };
+        let run = |context: &str, answers: &[&[&str]]| {
+            let mock = generating();
+            mock.set_language_server_response(server::SERVER, "phoxite/laravel/generationContext", context);
+            for answer in answers {
+                mock.answer_next_prompt(Some(answer));
+            }
+            let result = generate(&mock.invocation());
+            (result, mock.notifications())
+        };
+        let controller: &[&[&str]] =
+            &[&["resource-controller"], &["PostController"], &["Billing"], &["App\\Models\\Post"], &["api"]];
+
+        let (result, said) = run(&context(r#"["App\\Models\\Post"]"#, true), controller);
+        result.unwrap();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].title, "Laravel is not installed");
+        assert!(said[0].body.contains("composer install") && said[0].body.contains("User"), "{}", said[0].body);
+
+        // Installed, or a server that doesn't say: nothing is said.
+        let (result, said) = run(&context(r#"["App\\Models\\Post"]"#, false), controller);
+        result.unwrap();
+        assert!(said.is_empty(), "{said:?}");
+        let (result, said) = run(CONTEXT, controller);
+        result.unwrap();
+        assert!(said.is_empty(), "{said:?}");
+
+        // A generator that asks for no model says nothing either.
+        let (result, said) = run(&context(r#"["App\\Models\\Post"]"#, true), &[&["model"], &["Thing"]]);
+        let _ = result;
+        assert!(said.is_empty(), "{said:?}");
     }
 
     #[test]

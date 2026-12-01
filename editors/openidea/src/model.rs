@@ -171,10 +171,16 @@ struct Models {
     framework_missing: bool,
 }
 
-const NOT_INSTALLED: &str = "Laravel is not installed";
+pub(crate) const NOT_INSTALLED: &str = "Laravel is not installed";
 /// Why the models offered are fewer than the project has.
 const MODELS_MISSING: &str = "Run composer install: until then, a model that extends a class of the framework \
                               other than Model (User, which extends Authenticatable) is not listed.";
+
+/// Said beside a list of the project's models when the server answers that Laravel's
+/// classes are not installed: the list is then shorter than the project's models.
+pub(crate) fn warn_models_missing() {
+    host::notify(NotificationLevel::Warning, NOT_INSTALLED, MODELS_MISSING);
+}
 
 /// Show Eloquent Model…: pick one of the project's models.
 pub fn pick(ctx: &Invocation) -> Result<(), Error> {
@@ -190,7 +196,7 @@ pub fn pick(ctx: &Invocation) -> Result<(), Error> {
     }
     // Beside the list, not instead of it: the models it does have can still be shown.
     if framework_missing {
-        host::notify(NotificationLevel::Warning, NOT_INSTALLED, MODELS_MISSING);
+        warn_models_missing();
     }
     let items: Vec<PickItem> = models
         .iter()

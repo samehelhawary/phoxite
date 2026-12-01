@@ -9,7 +9,8 @@
 - **Fixed:** in such a project the models offered lacked those that extend a class of the
   framework other than `Model` (`User`, which extends `Authenticatable`), with nothing
   said. `phoxite/laravel/generationContext` carries `frameworkMissing` too, and the
-  OpenIDEA plugin's **Show Eloquent Model…** says why a model may not be listed.
+  OpenIDEA plugin's **Show Eloquent Model…** and the model pickers of its **Generate…**
+  say why a model may not be listed.
 
 ## 0.14.1 — 2026-11-30
 
