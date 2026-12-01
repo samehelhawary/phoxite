@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.2 — 2026-12-01
 
 - **Fixed:** the Eloquent model view of a project whose dependencies are not installed
   (no `vendor/`) listed no relations and no accessors, as if the model had none. The view
