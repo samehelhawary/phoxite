@@ -1186,6 +1186,21 @@ impl<'a> Resolver<'a> {
         Some(self.finish(&self.function_generics(fqn, ty, None), &Context::default()))
     }
 
+    /// What function `fqn` is declared to return, its templates left as
+    /// they are: the return type of the closure `fqn(...)` makes, which the
+    /// call of that closure binds.
+    pub fn function_open_return(&self, fqn: &str) -> Option<Type> {
+        let ty = self.function_at(fqn, 0)?;
+        Some(self.finish(&ty, &Context::default()))
+    }
+
+    /// [`Self::method_return`] with the method's own templates left as they
+    /// are (see [`Self::function_open_return`]).
+    pub fn method_open_return(&self, receiver: &Type, name: &str, context: &Context) -> Type {
+        let ty = self.on_members(receiver, context, &mut |receiver| self.method_with(receiver, name, None, true, 0));
+        self.finish(&ty, context)
+    }
+
     /// What calling function `fqn` with `args` returns, its templates
     /// inferred from the arguments; `None` when it doesn't exist.
     pub fn function_call(&self, fqn: &str, args: Args<'_>) -> Option<Type> {
@@ -1624,13 +1639,26 @@ impl<'a> Resolver<'a> {
     /// from the receiver, the method's from `args` (else their fallbacks),
     /// `static`/`$this` bound to the receiver.
     fn method_at(&self, receiver: &Receiver<'_>, name: &str, args: Option<Args<'_>>, depth: usize) -> Option<Type> {
+        self.method_with(receiver, name, args, false, depth)
+    }
+
+    /// [`Self::method_at`]; with `open`, the method's own templates stay
+    /// templates, for whoever calls it later to bind.
+    fn method_with(
+        &self,
+        receiver: &Receiver<'_>,
+        name: &str,
+        args: Option<Args<'_>>,
+        open: bool,
+        depth: usize,
+    ) -> Option<Type> {
         let mut ty = self.method_raw(receiver.class, name, depth)?;
         if is_generic(&ty) {
             let model = self.class_model(receiver.class)?;
             let method = model.method(name)?;
             let mut bindings = self.receiver_bindings(receiver, &method.declaring);
             let own = self.method_templates(method);
-            if !own.is_empty() {
+            if !own.is_empty() && !open {
                 let params = match args {
                     Some(_) => self.method_params(method, &bindings),
                     None => Vec::new(),

@@ -771,3 +771,24 @@ fn a_template_bounded_by_literals_is_the_literal_passed() {
         (part("function f(string $s) { part($s)/*|*/; }").as_str(), r"Lib\Book|Lib\Author"),
     ]);
 }
+
+#[test]
+fn a_callable_of_a_generic_function_binds_where_it_is_called() {
+    let lib = |body: &str| {
+        format!(
+            "/**\n * @template T\n * @param T $x\n * @return T\n */\nfunction same($x) {{ return $x; }}\nclass Maker {{\n/**\n * @template T\n * @param T $x\n * @return list<T>\n */\npublic function listed($x) {{ return [$x]; }}\n/**\n * @template T\n * @return T\n */\npublic function free() {{ return untyped(); }}\n}}\n{body}"
+        )
+    };
+    check(&[
+        (lib("same(...)/*|*/;").as_str(), "Closure(T $x): T"),
+        (lib("$f = same(...);\n$f(new Book)/*|*/;").as_str(), r"Lib\Book"),
+        // Through the pipe operator.
+        (lib("$r = new Book |> same(...);\n$r/*|*/;").as_str(), r"Lib\Book"),
+        // With a placeholder.
+        (lib("$f = same(?);\n$f(new Author)/*|*/;").as_str(), r"Lib\Author"),
+        // A method's own templates.
+        (lib("$f = (new Maker)->listed(...);\n$f(new Book)/*|*/;").as_str(), r"list<Lib\Book>"),
+        // A template no parameter binds is what it is without a call.
+        (lib("$f = (new Maker)->free(...);\n$f()/*|*/;").as_str(), "mixed"),
+    ]);
+}

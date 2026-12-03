@@ -21,9 +21,6 @@ use phoxite::stubs::StubFilter;
 
 const CARET: &str = "/*|*/";
 
-/// The cases the engine doesn't pass yet, by number. One that passes must leave the list.
-const KNOWN_GAPS: [u32; 2] = [54, 76];
-
 struct Case {
     number: u32,
     /// `group/file`, as the report names it.
@@ -164,11 +161,8 @@ fn every_case_infers_its_type() {
     let mut failures = Vec::new();
     for case in &cases {
         let problems = project.problems(case);
-        let known = KNOWN_GAPS.contains(&case.number);
-        match (problems.is_empty(), known) {
-            (true, false) | (false, true) => {}
-            (true, true) => failures.push(format!("{}: passes now, take it out of KNOWN_GAPS", case.name)),
-            (false, false) => failures.push(format!("{}: {}", case.name, problems.join("; "))),
+        if !problems.is_empty() {
+            failures.push(format!("{}: {}", case.name, problems.join("; ")));
         }
     }
     assert!(failures.is_empty(), "{} of {} cases:\n{}", failures.len(), cases.len(), failures.join("\n"));

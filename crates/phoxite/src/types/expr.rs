@@ -1665,7 +1665,12 @@ impl<'a, 'r> ExprTypes<'a, 'r> {
         let function = self.resolver.declarations().function(fqn)?;
         let doc = function.doc.as_deref();
         let templates: Vec<&str> = doc.iter().flat_map(|doc| doc.local_type_names()).collect();
-        Some(Signature { params: declared_params(&function.params, doc, &templates), return_type: Some(return_type) })
+        let params = declared_params(&function.params, doc, &templates);
+        let return_type = match self.resolver.function_open_return(fqn) {
+            Some(open) if binds(&params, &open) => open,
+            _ => return_type,
+        };
+        Some(Signature { params, return_type: Some(return_type) })
     }
 
     fn method_signature(
@@ -1677,8 +1682,10 @@ impl<'a, 'r> ExprTypes<'a, 'r> {
         let ClassLikeMemberSelector::Identifier(name) = selector else { return None };
         let name = lossy(name.value);
         let context = self.context(frames);
-        let return_type = self.resolver.method_return(receiver, &name, &context);
         let params = self.resolver.method_params_on(receiver, &name, &context)?;
+        let open = self.resolver.method_open_return(receiver, &name, &context);
+        let return_type =
+            if binds(&params, &open) { open } else { self.resolver.method_return(receiver, &name, &context) };
         Some(Signature { params, return_type: Some(return_type) })
     }
 
@@ -1952,6 +1959,24 @@ impl<'a> Walker<'a, 'a, Vec<&'a AnonymousClass<'a>>> for AnonymousClasses {
     fn walk_in_anonymous_class(&self, node: &'a AnonymousClass<'a>, found: &mut Vec<&'a AnonymousClass<'a>>) {
         found.push(node);
     }
+}
+
+/// Whether a call with `params` binds every template `return_type` names
+/// (and it names one): the return type a callable keeps open, `Closure(T
+/// $x): T`, for its call to bind. A template only the return type names
+/// would stay a template.
+fn binds(params: &[SignatureParam], return_type: &Type) -> bool {
+    let named = |ty: &Type, name: &str| ty.any(&|ty| matches!(ty, Type::Template(found) if found == name));
+    let mut open = false;
+    let mut bound = true;
+    return_type.map(&mut |ty| {
+        if let Type::Template(name) = ty {
+            open = true;
+            bound &= params.iter().any(|param| named(&param.ty, name));
+        }
+        None
+    });
+    open && bound
 }
 
 fn is_closure_value(expr: &Expression<'_>) -> bool {
