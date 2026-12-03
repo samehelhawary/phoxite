@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 — 2026-12-03
 
 - **A project inside its workspace folder.** An application kept in `backend/` beside its
   front end had no autoloading and no Laravel support: `composer.json`, `vendor/` and
