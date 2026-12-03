@@ -22,7 +22,7 @@ use phoxite::stubs::StubFilter;
 const CARET: &str = "/*|*/";
 
 /// The cases the engine doesn't pass yet, by number. One that passes must leave the list.
-const KNOWN_GAPS: [u32; 6] = [25, 26, 43, 45, 54, 76];
+const KNOWN_GAPS: [u32; 2] = [54, 76];
 
 struct Case {
     number: u32,

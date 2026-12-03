@@ -1287,14 +1287,25 @@ impl<'t, 'a, 'r> Builder<'t, 'a, 'r> {
                 let scope = self.types.scope(identifier.span().start.offset);
                 let name = String::from_utf8_lossy(identifier.value());
                 let resolved = scope.resolve(crate::names::NameKind::Function, &name);
-                resolved.resolution.candidates().find_map(|fqn| {
-                    let signature = self.types.function_signature(fqn)?;
+                let found =
+                    resolved.resolution.candidates().find_map(|fqn| Some((fqn, self.types.function_signature(fqn)?)));
+                found.map(|(fqn, signature)| {
                     let bindings = if needs_bindings(&signature, &call.argument_list) {
+                        // The templates are bound by the other arguments, of
+                        // which a variable is only known once it is read here:
+                        // the array of `array_map(fn ($x) => …, $array)` comes
+                        // after the closure it types.
+                        for argument in call.argument_list.arguments.iter() {
+                            let value = argument_value(argument);
+                            if matches!(value, Expression::Variable(Variable::Direct(_))) {
+                                self.expr(value);
+                            }
+                        }
                         self.types.function_call_bindings(fqn, &call.argument_list, self.frames)
                     } else {
                         Bindings::new()
                     };
-                    Some((signature, bindings))
+                    (signature, bindings)
                 })
             }
             _ => None,
@@ -1494,8 +1505,17 @@ impl<'t, 'a, 'r> Builder<'t, 'a, 'r> {
                     // own (`escape(string|array &$data)` on an array), unless
                     // it is a literal or a shape the callee may fill in
                     // (`$m = []; preg_match($p, $s, $m)`).
-                    let ty = match (&param.ty, current) {
+                    // A template the call binds is what it binds (`usort(array<T>
+                    // &$array, …)`); one nothing here binds says nothing.
+                    let declared = match bindings.filter(|bindings| !bindings.is_empty()) {
+                        Some(bindings) => substitute(&param.ty, bindings),
+                        None => param.ty.clone(),
+                    };
+                    let open = declared.any(&|ty| matches!(ty, Type::Template(_)));
+                    let ty = match (&declared, current) {
                         (Type::Mixed, Some(current)) => current,
+                        (_, Some(current)) if open => current,
+                        (_, None) if open => Type::Mixed,
                         (ty, Some(current))
                             if current.widen() == current
                                 && !current.members().iter().any(|member| matches!(member, Type::Shape(_)))

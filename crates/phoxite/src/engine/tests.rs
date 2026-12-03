@@ -546,6 +546,48 @@ fn generic_types_with_the_bundled_stubs() {
 }
 
 #[test]
+fn array_functions_keep_the_types_of_their_elements() {
+    let f = Fixture::new();
+    f.write("src/book.php", "<?php\nnamespace App;\nclass Book {}\nclass Title {}\n/** @return list<Book> */\nfunction load(): array { return []; }\n");
+    let main = f.write("src/main.php", "<?php\n");
+    let engine = f.open();
+
+    let text = "<?php
+namespace App;
+$books = load();
+$titles = array_map(fn($b) => new Title(), $books);
+array_map(fn($mapped) => $mapped, $books);
+usort($books, function ($left, $right) { return $left <=> $right; });
+$sorted = $books;
+$kept = array_filter($books, fn($filtered) => $filtered !== null);
+$values = array_values($kept);
+$found = array_find($books, fn($sought) => $sought !== null);
+$slice = array_slice(array_reverse(array_unique($books)), 1);
+";
+    let doc = DocId::next();
+    engine.document_opened(doc, &main, 1, text);
+    // The type at the last `$name` of the text.
+    let ty = |name: &str| {
+        let at = text.rfind(name).unwrap_or_else(|| panic!("{name}"));
+        let line = text[..at].matches('\n').count() as u32;
+        let col = text[..at].rsplit('\n').next().unwrap_or_default().len() as u32;
+        engine.type_at(doc, Pos::new(line, col + 1)).map(|ty| ty.to_string()).unwrap_or_default()
+    };
+    // A closure's parameters are the array's elements.
+    assert_eq!(ty("$mapped"), r"App\Book");
+    assert_eq!(ty("$left"), r"App\Book");
+    assert_eq!(ty("$filtered"), r"App\Book");
+    assert_eq!(ty("$sought"), r"App\Book");
+    // What comes back has them, or what the callback makes of them.
+    assert_eq!(ty("$titles"), r"array<non-negative-int, App\Title>");
+    assert_eq!(ty("$kept"), r"array<non-negative-int, App\Book>");
+    assert_eq!(ty("$values"), r"list<App\Book>");
+    assert_eq!(ty("$found"), r"?App\Book");
+    assert_eq!(ty("$slice"), r"array<non-negative-int, App\Book>");
+    // Sorting an array leaves it the array it was.
+    assert_eq!(ty("$sorted"), r"list<App\Book>");
+}
+#[test]
 fn phpstorm_meta_from_the_project() {
     use crate::meta::{CallTarget, MetaValue};
     use crate::types::{Context, Type};

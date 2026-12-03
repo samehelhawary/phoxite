@@ -48,7 +48,10 @@ use std::sync::{Arc, OnceLock};
 use crate::base::settings::PhpConfig;
 use rayon::prelude::*;
 
-use crate::summary::{ClassLike, ConstantDecl, DocBlock, DocType, FileSummary, FunctionDecl, Loc, Param, TypeHint};
+use crate::summary::{
+    ClassLike, ConstantDecl, DocBlock, DocParam, DocTemplate, DocType, FileSummary, FunctionDecl, Loc, Param, TypeHint,
+    Variance,
+};
 use crate::syntax::ParsedFile;
 use rules::Rules;
 
@@ -347,6 +350,115 @@ fn drop_false(doc: &mut DocType, hint: &Option<TypeHint>) {
     }
 }
 
+/// A function of PHP whose stub says `array` and `callable` where its
+/// elements have types: its templates (with their bounds), the types of the
+/// parameters that have one, and what it returns.
+struct GenericFunction {
+    name: &'static str,
+    templates: &'static [(&'static str, Option<&'static str>)],
+    params: &'static [(&'static str, &'static str)],
+    returns: Option<&'static str>,
+}
+
+const KEY: (&str, Option<&str>) = ("K", Some("array-key"));
+const VALUE: (&str, Option<&str>) = ("T", None);
+
+/// The array functions that keep the types of the elements they are given,
+/// as PHPStan knows them: a closure passed to one has its parameters typed
+/// by the array (`array_map(fn ($user) => …, $users)`), and what comes back
+/// has the elements' type.
+///
+/// `array_filter()`'s callback is given the value: with
+/// `ARRAY_FILTER_USE_KEY` it is given the key, which the signature can't say.
+const GENERIC_FUNCTIONS: &[GenericFunction] = &[
+    GenericFunction {
+        name: "array_map",
+        templates: &[KEY, VALUE, ("U", None)],
+        params: &[("callback", "(callable(T): U)|null"), ("array", "array<K, T>")],
+        returns: Some("array<K, U>"),
+    },
+    GenericFunction {
+        name: "array_filter",
+        templates: &[KEY, VALUE],
+        params: &[("array", "array<K, T>"), ("callback", "(callable(T, K): mixed)|null")],
+        returns: Some("array<K, T>"),
+    },
+    GenericFunction {
+        name: "array_find",
+        templates: &[KEY, VALUE],
+        params: &[("array", "array<K, T>"), ("callback", "callable(T, K): mixed")],
+        returns: Some("T|null"),
+    },
+    GenericFunction {
+        name: "usort",
+        templates: &[VALUE],
+        params: &[("array", "array<T>"), ("callback", "callable(T, T): int")],
+        returns: None,
+    },
+    GenericFunction {
+        name: "uasort",
+        templates: &[VALUE],
+        params: &[("array", "array<T>"), ("callback", "callable(T, T): int")],
+        returns: None,
+    },
+    GenericFunction {
+        name: "array_values",
+        templates: &[VALUE],
+        params: &[("array", "array<T>")],
+        returns: Some("list<T>"),
+    },
+    GenericFunction {
+        name: "array_reverse",
+        templates: &[KEY, VALUE],
+        params: &[("array", "array<K, T>")],
+        returns: Some("array<K, T>"),
+    },
+    GenericFunction {
+        name: "array_slice",
+        templates: &[KEY, VALUE],
+        params: &[("array", "array<K, T>")],
+        returns: Some("array<K, T>"),
+    },
+    GenericFunction {
+        name: "array_unique",
+        templates: &[KEY, VALUE],
+        params: &[("array", "array<K, T>")],
+        returns: Some("array<K, T>"),
+    },
+];
+
+/// Gives `function` the signature [`GENERIC_FUNCTIONS`] has for it.
+fn generic_signature(function: &mut FunctionDecl) {
+    let Some(generic) = GENERIC_FUNCTIONS.iter().find(|generic| generic.name == function.fqn) else { return };
+    let doc = function.doc.get_or_insert_default();
+    doc.templates = generic
+        .templates
+        .iter()
+        .map(|(name, bound)| DocTemplate {
+            name: (*name).to_owned(),
+            variance: Variance::default(),
+            bound: bound.map(|bound| DocType(bound.to_owned())),
+            default: None,
+        })
+        .collect();
+    for (name, ty) in generic.params {
+        let Some(param) = function.params.iter().find(|param| param.name == *name) else { continue };
+        let ty = DocType((*ty).to_owned());
+        match doc.params.iter_mut().find(|doc| doc.name == *name) {
+            Some(doc) => doc.ty = ty,
+            None => doc.params.push(DocParam {
+                name: (*name).to_owned(),
+                ty,
+                by_ref: param.by_ref,
+                variadic: param.variadic,
+            }),
+        }
+    }
+    if let Some(returns) = generic.returns {
+        doc.return_type = Some(DocType(returns.to_owned()));
+    }
+}
+
 /// The summary as seen at `version`: unavailable declarations and
 /// parameters dropped, version-dependent types chosen.
 fn apply(summary: &FileSummary, rules: &Rules, version: PhpVersion) -> FileSummary {
@@ -405,6 +517,7 @@ fn apply(summary: &FileSummary, rules: &Rules, version: PhpVersion) -> FileSumma
         retype(&function.name_loc, &mut function.return_type);
         params(&mut function.params);
         doc_types(&function.name_loc, &mut function.doc, &function.return_type, &function.params);
+        generic_signature(function);
     }
     out.constants.retain(|constant| keep(&constant.name_loc));
     out.class_likes.retain(|class| keep(&class.name_loc));
