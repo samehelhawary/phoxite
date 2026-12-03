@@ -6,14 +6,17 @@ import * as path from "node:path";
 export interface PathContext {
   /** The user's home folder, for a leading `~`. */
   home: string;
-  /** The first workspace folder, for a relative path; none in an empty window. */
-  folder: string | undefined;
+  /** The workspace folders, for a relative path; none in an empty window. */
+  folders: readonly string[];
+  /** Whether a file is there: a relative path is taken in the first folder that has it. */
+  exists?: (file: string) => boolean;
 }
 
 /**
  * The executable `phoxite.server.path` names, as an absolute path: `~` is the home
- * folder, a relative path is relative to the workspace folder. `undefined` when the
- * setting is empty (the bundled server is used).
+ * folder, a relative path is relative to the workspace folder that has the file (the
+ * first one when none has). `undefined` when the setting is empty (the bundled server
+ * is used).
  */
 export function configuredServer(setting: string | undefined, context: PathContext): string | undefined {
   const typed = setting?.trim();
@@ -21,8 +24,9 @@ export function configuredServer(setting: string | undefined, context: PathConte
   if (typed === "~" || typed.startsWith("~/") || typed.startsWith("~\\")) {
     return path.join(context.home, typed.slice(1));
   }
-  if (path.isAbsolute(typed) || !context.folder) return typed;
-  return path.resolve(context.folder, typed);
+  if (path.isAbsolute(typed) || context.folders.length === 0) return typed;
+  const candidates = context.folders.map((folder) => path.resolve(folder, typed));
+  return candidates.find((candidate) => context.exists?.(candidate)) ?? candidates[0];
 }
 
 /** The file name of the server bundled for `platform`. */

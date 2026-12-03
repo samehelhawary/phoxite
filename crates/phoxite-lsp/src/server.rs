@@ -164,6 +164,7 @@ fn client_support(caps: &lsp::ClientCapabilities) -> ClientSupport {
             .and_then(|s| s.dynamic_registration)
             .unwrap_or(false),
         markdown: hover_markdown,
+        configuration: caps.workspace.as_ref().and_then(|w| w.configuration).unwrap_or(false),
         inlay_hint_refresh: caps
             .workspace
             .as_ref()
@@ -287,8 +288,15 @@ impl Server {
                             return Ok(());
                         }
                         Message::Notification(notification) => self.notification(notification),
-                        // Answers to the server's own requests (progress tokens).
-                        Message::Response(_) => {}
+                        // Answers to the server's own requests: a folder's settings
+                        // (the others, progress tokens and registrations, say nothing).
+                        Message::Response(response) => {
+                            if let Some(id) = settings_request(&response.id)
+                                && self.state.settings_answered(&id, response.result)
+                            {
+                                self.laravel_status();
+                            }
+                        }
                     }
                 }
                 recv(events) -> event => {
@@ -540,6 +548,8 @@ impl Server {
             n::DidChangeConfiguration::METHOD => {
                 if let Some(p) = params::<lsp::DidChangeConfigurationParams>(notification.params) {
                     state.apply_settings(&p.settings, Vec::new());
+                    // Each folder may have its own.
+                    state.ask_settings(None);
                 }
             }
             n::DidChangeWorkspaceFolders::METHOD => {
@@ -640,6 +650,13 @@ impl Server {
             let _ = self.state.sender.send(Message::Response(refused));
         }
     }
+}
+
+/// The id of a request of [`State::ask_settings`], when `id` is one.
+fn settings_request(id: &RequestId) -> Option<String> {
+    let id = id.to_string();
+    let id = id.trim_matches('"');
+    id.starts_with(crate::state::SETTINGS_REQUEST).then(|| id.to_owned())
 }
 
 /// The files on disk the index is built from, as glob patterns: what a client watches

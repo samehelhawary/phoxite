@@ -338,6 +338,7 @@
         "phoxite.phpVersion": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "markdownDescription": "The PHP version the code is checked against, e.g. `8.3`. Empty: from `composer.json` (`config.platform.php`, else the lowest version `require.php` allows), else the latest."
         },
         "phoxite.includePaths": {
@@ -346,6 +347,7 @@
             "type": "string"
           },
           "default": [],
+          "scope": "resource",
           "markdownDescription": "Folders and single files outside the project whose code is indexed too: absolute, `~/…`, or relative to the project (`../shared`, `../../config.php`). A folder is indexed whole, so name the file when one file is all you need. A `composer.json` at the top of such a folder is read for what it autoloads, and so is the one beside a Composer `vendor` folder."
         },
         "phoxite.stubs": {
@@ -354,6 +356,7 @@
             "type": "string"
           },
           "default": [],
+          "scope": "resource",
           "markdownDescription": "Extra phpstorm-stubs sets (`redis`, `swoole`, `mongodb`…) on top of the defaults and the `ext-*` requirements of `composer.json`."
         },
         "phoxite.exclude": {
@@ -365,11 +368,13 @@
             "type": "string"
           },
           "default": null,
+          "scope": "resource",
           "markdownDescription": "Globs of files and folders left out of the index (`node_modules`, `/storage`). `null`: `node_modules`, `.git`, `storage/framework` and `bootstrap/cache`. `vendor` is read through Composer's `installed.json` either way."
         },
         "phoxite.inspections": {
           "type": "object",
           "default": {},
+          "scope": "resource",
           "markdownDescription": "Per-inspection settings by id, e.g. `{ \"PhpUndefinedMethod\": { \"enabled\": false }, \"PhpParams\": { \"strict\": true, \"severity\": \"error\" } }`. The key `*` with `enabled: false` turns every inspection off.",
           "additionalProperties": {
             "type": "object",
@@ -500,7 +505,8 @@
             "laminas": "auto",
             "magento": "auto",
             "joomla": "auto"
-          }
+          },
+          "scope": "resource"
         },
         "phoxite.laravel.detection": {
           "type": "string",
@@ -510,6 +516,7 @@
             "disabled"
           ],
           "default": "auto",
+          "scope": "resource",
           "markdownDescription": "Laravel support: `auto` when `composer.json` requires `laravel/framework`, the lock file lists it, or `artisan` exists.",
           "markdownEnumDescriptions": [
             "A project is a Laravel one when `composer.json` requires `laravel/framework`, the lock file lists it, or `artisan` exists.",
@@ -520,6 +527,7 @@
         "phoxite.laravel.routeHints": {
           "type": "boolean",
           "default": true,
+          "scope": "resource",
           "markdownDescription": "Code lenses on controller methods listing their routes, and the full URI after each route registration."
         },
         "phoxite.laravel.modules": {
@@ -531,6 +539,7 @@
             "none"
           ],
           "default": "auto",
+          "scope": "resource",
           "markdownDescription": "Which modules of a modular application are read: `nwidart/laravel-modules`, module folders (`modules/`, `app-modules/`…), both (`auto`), or none.",
           "markdownEnumDescriptions": [
             "`nwidart/laravel-modules` and module folders.",
@@ -545,6 +554,7 @@
             "type": "string"
           },
           "default": [],
+          "scope": "resource",
           "markdownDescription": "Folders of Inertia pages, relative to the project. Empty: the `ide.json` page paths, else `resources/js/Pages`."
         },
         "phoxite.laravel.database": {
@@ -562,51 +572,61 @@
         "phoxite.laravel.generation.namespace": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "markdownDescription": "The application's root namespace for generated classes. Empty: the one `composer.json` maps to `app/`."
         },
         "phoxite.laravel.generation.module": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "markdownDescription": "The module generated classes go to. Empty: the application."
         },
         "phoxite.laravel.generation.controllerSuffix": {
           "type": "string",
           "default": "Controller",
+          "scope": "resource",
           "markdownDescription": "The suffix of generated controller classes."
         },
         "phoxite.laravel.generation.requestSuffix": {
           "type": "string",
           "default": "Request",
+          "scope": "resource",
           "markdownDescription": "The suffix of generated request classes."
         },
         "phoxite.laravel.generation.resourceSuffix": {
           "type": "string",
           "default": "Resource",
+          "scope": "resource",
           "markdownDescription": "The suffix of generated resource classes."
         },
         "phoxite.laravel.generation.policySuffix": {
           "type": "string",
           "default": "Policy",
+          "scope": "resource",
           "markdownDescription": "The suffix of generated policy classes."
         },
         "phoxite.laravel.generation.seederSuffix": {
           "type": "string",
           "default": "Seeder",
+          "scope": "resource",
           "markdownDescription": "The suffix of generated seeder classes."
         },
         "phoxite.laravel.generation.constructorPromotion": {
           "type": "boolean",
           "default": true,
+          "scope": "resource",
           "markdownDescription": "Generated constructors promote their parameters to properties."
         },
         "phoxite.laravel.generation.typeHints": {
           "type": "boolean",
           "default": true,
+          "scope": "resource",
           "markdownDescription": "Generated methods declare their return types."
         },
         "phoxite.format.lineWidth": {
           "type": "integer",
           "default": 120,
+          "scope": "resource",
           "minimum": 40,
           "markdownDescription": "The line length Format Document tries to stay within."
         },
@@ -645,6 +665,7 @@
             "full"
           ],
           "default": "compact",
+          "scope": "resource",
           "markdownDescription": "How an array shape reads in a type inlay hint. The hint's tooltip and hover show the full type either way.",
           "markdownEnumDescriptions": [
             "As `array`, once in a union of shapes: `array{…}|array{…}` reads `array`, and `array{…}|string` reads `array|string`.",
@@ -671,6 +692,7 @@
         "phoxite.templates.path": {
           "type": "string",
           "default": "",
+          "scope": "resource",
           "markdownDescription": "The folder of the generator templates you edited (**Laravel: Edit Generator Template…**), relative to the project. Empty: `.phoxite/templates`."
         },
         "phoxite.warnAboutOtherServers": {

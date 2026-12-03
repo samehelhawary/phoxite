@@ -181,6 +181,9 @@ pub fn prune_caches(cache_dir: &Path, kept: Duration) {
     }
 }
 
+/// What the ids of the requests of [`State::ask_settings`] start with.
+pub const SETTINGS_REQUEST: &str = "phoxite/configuration/";
+
 /// Where a workspace folder's project is, and its settings file ([`State::locate`]).
 struct Located {
     root: PathBuf,
@@ -214,6 +217,10 @@ pub struct Workspace {
     pub engine: Arc<PhpEngine>,
     /// The client's settings with the project's settings file over them.
     pub settings: Arc<Settings>,
+    /// The client's settings for this folder, once it said them
+    /// ([`State::ask_settings`]); until then, and for a client that isn't asked, the
+    /// ones it has for everything.
+    client: Option<Value>,
     /// The project's settings file as it was last read without an error.
     file: Option<Value>,
     /// It is the one in `root`, the workspace folder having none: it can't say where
@@ -237,6 +244,9 @@ pub struct ClientSupport {
     /// (`textDocument.synchronization.dynamicRegistration`).
     pub document_registration: bool,
     pub markdown: bool,
+    /// The client says what a folder's settings are when asked
+    /// (`workspace.configuration`).
+    pub configuration: bool,
     /// The client asks for the inlay hints again when told to
     /// (`workspace.inlayHint.refreshSupport`).
     pub inlay_hint_refresh: bool,
@@ -317,6 +327,9 @@ pub struct State {
     /// as the user was told.
     rejected_settings: Mutex<Vec<String>>,
     next_doc: AtomicU32,
+    /// The folders whose settings the client was asked for, by the request's id.
+    asked: Mutex<HashMap<String, Vec<PathBuf>>>,
+    next_ask: AtomicU32,
     /// The templates whose problems are to be looked for ([`State::watch_templates`]).
     templates: Arc<TemplateQueue>,
 }
@@ -343,6 +356,8 @@ impl State {
             trusted: AtomicBool::new(true),
             rejected_settings: Mutex::default(),
             next_doc: AtomicU32::new(1),
+            asked: Mutex::default(),
+            next_ask: AtomicU32::new(1),
             templates: Arc::default(),
         }
     }
@@ -355,10 +370,19 @@ impl State {
     /// for it.
     pub fn add_workspace(&self, folder: &Path) {
         let folder = dunce::simplified(folder).to_path_buf();
-        if self.workspaces.read().iter().any(|w| w.folder == folder) {
-            return;
+        if self.add_workspace_with(&folder, None) {
+            self.ask_settings(Some(&folder));
         }
-        let client = self.client_settings.read().0.clone();
+    }
+
+    /// Starts an engine for workspace folder `folder`, whose own settings the client
+    /// said are `own`. False when one runs for it already.
+    fn add_workspace_with(&self, folder: &Path, own: Option<Value>) -> bool {
+        let folder = folder.to_path_buf();
+        if self.workspaces.read().iter().any(|w| w.folder == folder) {
+            return false;
+        }
+        let client = own.clone().unwrap_or_else(|| self.client_settings.read().0.clone());
         let trusted = self.is_trusted();
         let found = self.locate(&client, trusted, &folder, None);
         let (settings, rejected) = found.settings(&client, trusted);
@@ -381,6 +405,7 @@ impl State {
                     root: root.clone(),
                     engine: engine.clone(),
                     settings: Arc::new(settings),
+                    client: own,
                     file,
                     file_in_root,
                     rejected,
@@ -393,6 +418,68 @@ impl State {
             }
             Err(e) => tracing::error!("can't start the engine for {}: {e}", root.display()),
         }
+        true
+    }
+
+    /// Asks the client for the settings of workspace folder `only` (of every one
+    /// without it): what it has for that folder, which a workspace of several folders
+    /// may set for each. A client that isn't asked has one set of settings for all.
+    pub fn ask_settings(&self, only: Option<&Path>) {
+        if !self.support.configuration {
+            return;
+        }
+        let folders: Vec<PathBuf> = {
+            let workspaces = self.workspaces.read();
+            workspaces
+                .iter()
+                .map(|w| w.folder.clone())
+                .filter(|folder| only.is_none_or(|only| folder == only))
+                .collect()
+        };
+        let items: Vec<Value> = folders
+            .iter()
+            .map(|folder| serde_json::json!({ "scopeUri": Url::from_file_path(folder).ok(), "section": "phoxite" }))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        use lsp::request::{Request as _, WorkspaceConfiguration};
+        let id = format!("{SETTINGS_REQUEST}{}", self.next_ask.fetch_add(1, Ordering::Relaxed));
+        self.asked.lock().insert(id.clone(), folders);
+        let request = Request::new(
+            RequestId::from(id),
+            WorkspaceConfiguration::METHOD.to_owned(),
+            serde_json::json!({ "items": items }),
+        );
+        let _ = self.sender.send(Message::Request(request));
+    }
+
+    /// The client's answer to [`Self::ask_settings`] request `id`: each folder's
+    /// settings, in the order asked. False when `id` is no such request.
+    pub fn settings_answered(&self, id: &str, answer: Option<Value>) -> bool {
+        let Some(folders) = self.asked.lock().remove(id) else { return false };
+        let answers = answer.and_then(|answer| answer.as_array().cloned()).unwrap_or_default();
+        let mut hints = false;
+        for (folder, own) in folders.iter().zip(answers) {
+            if !own.is_object() {
+                continue;
+            }
+            let known = {
+                let mut workspaces = self.workspaces.write();
+                let Some(w) = workspaces.iter_mut().find(|w| w.folder == *folder) else { continue };
+                let same = w.client.as_ref() == Some(&own);
+                w.client = Some(own);
+                same
+            };
+            if !known {
+                hints |= self.configure(Some(folder), false);
+            }
+        }
+        if hints {
+            self.refresh_inlay_hints();
+        }
+        self.settings_rejected();
+        true
     }
 
     /// Reads the PHP version and the `ext-*` requirements of the workspace's
@@ -463,19 +550,20 @@ impl State {
             let client = self.client_settings.read();
             let mut workspaces = self.workspaces.write();
             for w in workspaces.iter_mut().filter(|w| only.is_none_or(|folder| w.folder == folder)) {
+                let client = w.client.clone().unwrap_or_else(|| client.0.clone());
                 let found = if reread {
-                    self.locate(&client.0, trusted, &w.folder, w.file.take())
+                    self.locate(&client, trusted, &w.folder, w.file.take())
                 } else {
                     let top = w.file.as_ref().filter(|_| !w.file_in_root);
-                    let named = Settings::layered(&client.0, top, trusted).0.root;
+                    let named = Settings::layered(&client, top, trusted).0.root;
                     let (root, misplaced) = project_root(&w.folder, &named);
                     Located { root, named, misplaced, file: w.file.take(), file_in_root: w.file_in_root }
                 };
-                let (settings, rejected) = found.settings(&client.0, trusted);
+                let (settings, rejected) = found.settings(&client, trusted);
                 w.file = found.file;
                 if found.root != w.root {
                     // Its project is somewhere else now: another engine.
-                    moved.push(w.folder.clone());
+                    moved.push((w.folder.clone(), w.client.clone()));
                     continue;
                 }
                 w.file_in_root = found.file_in_root;
@@ -499,9 +587,9 @@ impl State {
             // The severities the user chose are applied when problems are published.
             self.republish_below(&root);
         }
-        for folder in moved {
+        for (folder, own) in moved {
             self.remove_workspace(&folder);
-            self.add_workspace(&folder);
+            self.add_workspace_with(&folder, own);
             self.reopen_documents(&folder);
             hints = true;
         }
@@ -658,17 +746,23 @@ impl State {
 
     pub fn open(&self, uri: Url, language: &str, version: i32, text: &str) {
         let Some(path) = convert::path_of(&uri) else { return };
-        if self.workspaces.read().is_empty() {
+        let project = || path.ancestors().skip(1).find(|dir| dir.join("composer.json").is_file());
+        let (none, known) = {
+            let workspaces = self.workspaces.read();
+            let known = workspaces.iter().any(|w| {
+                path.starts_with(&w.folder) || w.engine.layout().is_some_and(|layout| layout.origin_of(&path).is_some())
+            });
+            (workspaces.is_empty(), known)
+        };
+        if none {
             // A file opened without a folder: its Composer project, else its folder.
-            let root = path
-                .ancestors()
-                .skip(1)
-                .find(|dir| dir.join("composer.json").is_file())
-                .or_else(|| path.parent())
-                .map(Path::to_path_buf);
-            if let Some(root) = root {
-                self.add_workspace(&root);
+            if let Some(root) = project().or_else(|| path.parent()) {
+                self.add_workspace(root);
             }
+        } else if !known && let Some(root) = project() {
+            // A file of another Composer project than the ones open (and no library of
+            // theirs): it is read in its own, not as a stray file of the first folder.
+            self.add_workspace(root);
         }
         let kind = Kind::of(language, &path);
         let id = DocId(self.next_doc.fetch_add(1, Ordering::Relaxed));

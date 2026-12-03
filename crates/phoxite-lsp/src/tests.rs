@@ -17,6 +17,8 @@ struct Client {
     notifications: Vec<Notification>,
     /// What the server asked the client (progress tokens, registrations).
     requests: Vec<Request>,
+    /// The settings of each workspace folder, for a client the server asks for them.
+    folder_settings: Vec<(Url, Value)>,
     _cache: tempfile::TempDir,
 }
 
@@ -41,6 +43,28 @@ impl Client {
 
     /// The same with the indexes kept in `cache_dir`; in a folder of its own without one.
     fn start_in(root: &Path, experimental: Value, watches_files: bool, cache_dir: Option<&Path>) -> Self {
+        Self::start_all(&[(root, None)], experimental, watches_files, cache_dir)
+    }
+
+    /// Starts the server on several workspace folders, each with the settings the client
+    /// has for it: the server asks for them (`workspace/configuration`).
+    fn start_folders(folders: &[(&Path, Value)]) -> Self {
+        let folders: Vec<(&Path, Option<Value>)> =
+            folders.iter().map(|(folder, settings)| (*folder, Some(settings.clone()))).collect();
+        Self::start_all(&folders, Value::Null, true, None)
+    }
+
+    fn start_all(
+        folders: &[(&Path, Option<Value>)],
+        experimental: Value,
+        watches_files: bool,
+        cache_dir: Option<&Path>,
+    ) -> Self {
+        let folder_settings: Vec<(Url, Value)> = folders
+            .iter()
+            .filter_map(|(folder, settings)| Some((Url::from_file_path(folder).unwrap(), settings.clone()?)))
+            .collect();
+        let asks = !folder_settings.is_empty();
         let (client, server) = Connection::memory();
         let handle = std::thread::spawn(move || crate::server::run(server).unwrap());
         let cache = tempfile::tempdir().unwrap();
@@ -50,12 +74,14 @@ impl Client {
             next: 0,
             notifications: Vec::new(),
             requests: Vec::new(),
+            folder_settings,
             _cache: cache,
         };
         let caps = json!({
             "workspace": {
                 "workspaceEdit": { "documentChanges": true, "resourceOperations": ["create", "rename", "delete"] },
                 "didChangeWatchedFiles": { "dynamicRegistration": watches_files },
+                "configuration": asks,
                 "inlayHint": { "refreshSupport": true }
             },
             "textDocument": {
@@ -69,7 +95,10 @@ impl Client {
             "processId": null,
             "rootUri": null,
             "capabilities": caps,
-            "workspaceFolders": [{ "uri": Url::from_file_path(root).unwrap(), "name": "fixture" }],
+            "workspaceFolders": folders
+                .iter()
+                .map(|(folder, _)| json!({ "uri": Url::from_file_path(folder).unwrap(), "name": "fixture" }))
+                .collect::<Vec<_>>(),
             "initializationOptions": { "cacheDir": cache_dir.unwrap_or(c._cache.path()), "settings": { "phoxite": {} } }
         }));
         assert_eq!(init["serverInfo"]["name"], "phoxite-lsp");
@@ -105,15 +134,33 @@ impl Client {
                     };
                 }
                 Message::Notification(notification) => self.notifications.push(notification),
-                // The server asking us something (progress tokens): answer it.
+                // The server asking us something (progress tokens, a folder's
+                // settings): answer it.
                 Message::Request(request) => {
-                    let _ =
-                        self.conn.sender.send(Message::Response(lsp_server::Response::new_ok(request.id.clone(), ())));
+                    let answer = self.answer(&request);
+                    let _ = self.conn.sender.send(Message::Response(answer));
                     self.requests.push(request);
                 }
                 Message::Response(_) => {}
             }
         }
+    }
+
+    /// The answer to a request of the server: the settings of the folders it names,
+    /// nothing for anything else.
+    fn answer(&self, request: &Request) -> lsp_server::Response {
+        if request.method != "workspace/configuration" {
+            return lsp_server::Response::new_ok(request.id.clone(), ());
+        }
+        let items = request.params["items"].as_array().cloned().unwrap_or_default();
+        let settings: Vec<Value> = items
+            .iter()
+            .map(|item| {
+                let own = self.folder_settings.iter().find(|(folder, _)| json!(folder) == item["scopeUri"]);
+                own.map_or(Value::Null, |(_, settings)| settings.clone())
+            })
+            .collect();
+        lsp_server::Response::new_ok(request.id.clone(), settings)
     }
 
     fn notify<N: n::Notification>(&self, params: Value) {
@@ -180,7 +227,7 @@ impl Client {
             match self.conn.receiver.recv_timeout(Duration::from_millis(200)) {
                 Ok(Message::Notification(notification)) => self.notifications.push(notification),
                 Ok(Message::Request(request)) => {
-                    let _ = self.conn.sender.send(Message::Response(lsp_server::Response::new_ok(request.id, ())));
+                    let _ = self.conn.sender.send(Message::Response(self.answer(&request)));
                 }
                 _ => {}
             }
@@ -2275,6 +2322,51 @@ fn a_project_inside_its_workspace_folder() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(said(&c), "{:?}", c.notifications.iter().map(|n| &n.params).collect::<Vec<_>>());
+    c.shutdown();
+}
+
+/// Each folder of a workspace has the settings the client has for it, and a file of a
+/// Composer project that is none of the folders is read in its own project.
+#[test]
+fn each_workspace_folder_has_its_own_settings() {
+    let project = |class: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("composer.json"), r#"{ "autoload": { "psr-4": { "App\\": "src/" } } }"#).unwrap();
+        let text = format!(
+            "<?php\n\nnamespace App;\n\nclass {class}\n{{\n    public function run(): void\n    {{\n        $this->missing();\n    }}\n}}\n"
+        );
+        let file = root.join(format!("src/{class}.php"));
+        std::fs::write(&file, text).unwrap();
+        (dir, root, file)
+    };
+    let (_a, quiet, quiet_file) = project("Quiet");
+    let (_b, strict, strict_file) = project("Strict");
+    let (_c, _other, other_file) = project("Other");
+    let off = json!({ "inspections": { "PhpUndefinedMethod": { "enabled": false } } });
+    let mut c = Client::start_folders(&[(&quiet, off), (&strict, json!({}))]);
+    assert!(
+        c.requests.iter().any(|request| request.method == "workspace/configuration"),
+        "the folders' settings are asked for"
+    );
+
+    let undefined = |problems: &[Value]| problems.iter().any(|problem| problem["code"] == "PhpUndefinedMethod");
+    let strict_uri = c.open(&strict_file, "php");
+    assert!(undefined(&c.diagnostics(&strict_uri, |found| !found.is_empty())));
+    // The folder that turned the inspection off isn't told of the same call.
+    let quiet_uri = c.open(&quiet_file, "php");
+    c.wait_indexed();
+    let quiet_problems = c.diagnostics(&quiet_uri, |_| true);
+    assert!(!undefined(&quiet_problems), "{quiet_problems:?}");
+
+    // A file of neither folder: its own project, so its class is its project's alone.
+    let other_uri = c.open(&other_file, "php");
+    c.wait_indexed();
+    assert!(undefined(&c.diagnostics(&other_uri, |found| !found.is_empty())));
+    let symbols =
+        c.call_until("workspace/symbol", json!({ "query": "Other" }), |v| v.as_array().is_some_and(|a| !a.is_empty()));
+    assert!(symbols.to_string().contains("Other.php"), "{symbols}");
     c.shutdown();
 }
 

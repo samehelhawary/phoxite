@@ -154,7 +154,8 @@ async function stop(): Promise<void> {
 function server(context: vscode.ExtensionContext): { command: string; problem: string | null } {
   const configured = configuredServer(vscode.workspace.getConfiguration("phoxite").get<string>("server.path"), {
     home: os.homedir(),
-    folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    folders: (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
+    exists: fs.existsSync,
   });
   const bundled = path.join(context.extensionPath, "server", bundledName(process.platform));
   return { command: configured ?? bundled, problem: serverProblem(configured, bundled, fs.existsSync) };
