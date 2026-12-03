@@ -200,7 +200,8 @@ impl TypeProvider for JoomlaProvider {
                 let method = format!("get{rest}");
                 let Type::Named { fqn, .. } = &model else { return None };
                 resolver.class_model(fqn)?.method(&method)?;
-                let inner = Context { self_class: Some(fqn.clone()), static_type: Some(model.clone()) };
+                let inner =
+                    Context { self_class: Some(fqn.clone()), static_type: Some(model.clone()), ..Context::default() };
                 let returned = resolver.method_return(&model, &method, &inner);
                 (returned != Type::Mixed).then_some(returned)
             }

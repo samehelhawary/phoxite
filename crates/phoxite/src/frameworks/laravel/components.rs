@@ -374,7 +374,7 @@ impl PhpEngine {
             let declaring = declaring.trim_start_matches('\\');
             !declaring.get(..11).is_some_and(|head| head.eq_ignore_ascii_case("Illuminate\\"))
         };
-        let context = Context { self_class: Some(class.clone()), static_type: None };
+        let context = Context { self_class: Some(class.clone()), ..Context::default() };
         let receiver = Type::named(class);
         let mut out: Vec<(String, String)> = Vec::new();
         for property in model.properties.iter() {

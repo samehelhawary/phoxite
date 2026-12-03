@@ -242,7 +242,8 @@ fn self_static_and_parent_in_context() {
     assert_eq!(fqns(&Type::Relative(Relative::Self_), &in_child), ["Child"]);
     assert_eq!(fqns(&Type::Relative(Relative::Parent), &in_child), ["Base"]);
     assert_eq!(fqns(&Type::Relative(Relative::Static), &in_child), ["Child"]);
-    let late = Context { self_class: Some("Child".into()), static_type: Some(Type::named("Grand")) };
+    let late =
+        Context { self_class: Some("Child".into()), static_type: Some(Type::named("Grand")), ..Context::default() };
     assert_eq!(fqns(&Type::Relative(Relative::This), &late), ["Grand"]);
     assert_eq!(fqns(&Type::union([Type::named("Base"), Type::Null, Type::named("Missing")]), &in_child), ["Base"]);
 

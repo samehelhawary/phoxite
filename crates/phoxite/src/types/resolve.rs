@@ -67,7 +67,7 @@ mod operators;
 
 pub(crate) use generics::declared_params;
 pub use generics::{
-    Bindings, CallArg, TemplateParam, bind_args, class_template_params, signature_templates, substitute,
+    Bindings, CallArg, TemplateParam, bind_args, class_scope, class_template_params, signature_templates, substitute,
     template_params,
 };
 use generics::{is_generic, with_args};
@@ -602,12 +602,22 @@ pub struct Context {
     /// What `static` and `$this` are. `None` keeps them as markers and looks
     /// their members up on `self_class`.
     pub static_type: Option<Type>,
+    /// The templates in scope that have a bound (`@template T of Model`), with
+    /// it: inside the code that declares it, a value of type `T` has the
+    /// members of its bound.
+    pub bounds: Vec<(String, Type)>,
 }
 
 impl Context {
     /// Code inside class `fqn`, `static` and `$this` kept as markers.
     pub fn in_class(fqn: &str) -> Self {
-        Self { self_class: Some(fqn.trim_start_matches('\\').to_owned()), static_type: None }
+        Self { self_class: Some(fqn.trim_start_matches('\\').to_owned()), ..Self::default() }
+    }
+
+    /// The bound of template `name` here, when it has one that isn't itself.
+    fn bound(&self, name: &str) -> Option<&Type> {
+        let (_, bound) = self.bounds.iter().rev().find(|(template, _)| template == name)?;
+        (!bound.any(&|ty| matches!(ty, Type::Template(_)))).then_some(bound)
     }
 }
 
@@ -1377,6 +1387,13 @@ impl<'a> Resolver<'a> {
                     self.collect_models(ty, context, out);
                 }
             }
+            Type::Template(name) => {
+                if let Some(bound) = context.bound(name) {
+                    for ty in bound.members() {
+                        self.collect_models(ty, context, out);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -1521,6 +1538,10 @@ impl<'a> Resolver<'a> {
             }
             Type::GenericRelative { relative: Relative::Parent, .. } => None,
             Type::Intersection(members) => members.iter().find_map(|ty| self.on_member(ty, context, member)),
+            Type::Template(name) => {
+                let answer = self.on_members(context.bound(name)?, context, member);
+                (answer != Type::Mixed).then_some(answer)
+            }
             _ => None,
         }
     }

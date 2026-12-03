@@ -47,7 +47,7 @@ use mago_syntax::walker::Walker;
 
 use super::ops::{Op, literal_type, op_type, unary_type};
 use super::provider::{CallKind, CallSite, NO_NEXT, ParameterSite, site_args};
-use super::resolve::{Bindings, CallArg, declared_params};
+use super::resolve::{Bindings, CallArg, class_scope, class_template_params, declared_params, template_params};
 use super::{Context, LazyType, Relative, Resolver, Shape, ShapeField, ShapeKey, Signature, SignatureParam, Type};
 use crate::names::{FileNames, NameKind, NameScope, Resolution};
 use crate::summary::{ClassLike, DocBlock, DocType, FileSummary, FunctionDecl, Param, type_hint};
@@ -471,6 +471,36 @@ impl<'a, 'r> ExprTypes<'a, 'r> {
 
     /// What `self`, `parent` and `static` mean in `frames`.
     pub fn context(&self, frames: &[Frame<'a>]) -> Context {
+        let mut context = self.class_context(frames);
+        context.bounds = self.bounds(frames);
+        context
+    }
+
+    /// The bounded templates in scope in `frames`: those of the class, then
+    /// those of the function or method around.
+    fn bounds(&self, frames: &[Frame<'a>]) -> Vec<(String, Type)> {
+        let class = self.frame_class(frames);
+        let mut params = class.map(class_template_params).unwrap_or_default();
+        let doc = frames.iter().rev().find_map(|frame| match frame {
+            Frame::Function(function) => Some(self.function_decl(function).and_then(|decl| decl.doc.as_deref())),
+            Frame::Method(method) => {
+                let start = method.name.span.start.offset;
+                let decl = class.and_then(|class| class.methods.iter().find(|decl| decl.name_loc.start == start));
+                Some(decl.and_then(|decl| decl.doc.as_deref()))
+            }
+            _ => None,
+        });
+        if let Some(Some(doc)) = doc
+            && !doc.templates.is_empty()
+        {
+            let mut scope: Vec<&str> = class.map(class_scope).unwrap_or_default();
+            scope.extend(doc.local_type_names());
+            params.extend(template_params(Some(doc), &scope));
+        }
+        params.into_iter().filter_map(|param| Some((param.name, param.bound?))).collect()
+    }
+
+    fn class_context(&self, frames: &[Frame<'a>]) -> Context {
         match frames.iter().rev().find_map(|frame| match frame {
             Frame::Class(fqn) => Some(fqn),
             _ => None,

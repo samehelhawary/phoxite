@@ -728,3 +728,31 @@ fn property_hooks() {
         ("function f(Book $outer) { return new class { public int $n { get { return $outer/*|*/; } } }; }", "mixed"),
     ]);
 }
+
+#[test]
+fn a_bounded_template_has_the_members_of_its_bound() {
+    check(&[
+        // Of the function.
+        (
+            "/**\n * @template T of Book\n * @param T $x\n */\nfunction f($x) { $x->chapters()/*|*/; }",
+            r"list<Lib\Chapter>",
+        ),
+        // The value itself is still the template.
+        ("/**\n * @template T of Book\n * @param T $x\n */\nfunction f($x) { $x/*|*/; }", "T"),
+        // Of the method, and of its class.
+        (
+            "class Box {\n/**\n * @template T of Book\n * @param T $x\n */\nfunction f($x) { $x->chapters()/*|*/; }\n}",
+            r"list<Lib\Chapter>",
+        ),
+        (
+            "/** @template T of Book */\nclass Box {\n/** @param T $x */\nfunction f($x) { $x->chapters()/*|*/; }\n}",
+            r"list<Lib\Chapter>",
+        ),
+        (
+            "/** @template T of Book */\nclass Box {\n/** @var T */\npublic $held;\nfunction f() { $this->held->chapters()/*|*/; }\n}",
+            r"list<Lib\Chapter>",
+        ),
+        // Without a bound it has none.
+        ("/**\n * @template T\n * @param T $x\n */\nfunction f($x) { $x->chapters()/*|*/; }", "mixed"),
+    ]);
+}

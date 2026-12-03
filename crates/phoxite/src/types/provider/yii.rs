@@ -83,7 +83,8 @@ impl YiiProvider {
         let getter = format!("get{name}");
         owner.method(&getter)?;
         let this = Type::named(owner.fqn());
-        let context = Context { self_class: Some(owner.fqn().to_owned()), static_type: Some(this.clone()) };
+        let context =
+            Context { self_class: Some(owner.fqn().to_owned()), static_type: Some(this.clone()), ..Context::default() };
         let returned = resolver.method_return(&this, &getter, &context);
         if let Some((model, many)) = queried(&returned, resolver, &context) {
             return Some(if many { Type::list_of(model) } else { model.nullable() });

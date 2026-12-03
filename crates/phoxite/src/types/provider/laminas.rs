@@ -76,7 +76,8 @@ fn invoked(resolver: &Resolver<'_>, class: &str) -> Option<Type> {
     let model = resolver.class_model(class)?;
     model.method("__invoke")?;
     let this = Type::named(model.fqn());
-    let context = Context { self_class: Some(model.fqn().to_owned()), static_type: Some(this.clone()) };
+    let context =
+        Context { self_class: Some(model.fqn().to_owned()), static_type: Some(this.clone()), ..Context::default() };
     let returned = resolver.method_return(&this, "__invoke", &context);
     (returned != Type::Mixed && returned != Type::Void && returned != Type::Object).then_some(returned)
 }

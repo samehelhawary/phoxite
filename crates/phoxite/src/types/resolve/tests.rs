@@ -67,7 +67,11 @@ fn chains_across_files() {
     // Inside the class with `static` unknown, the marker stays.
     let inside = Context::in_class("App\\Repo");
     assert_eq!(r.method_return(&Type::Relative(Relative::This), "fluent", &inside), Type::Relative(Relative::This));
-    let bound = Context { self_class: Some("App\\Repo".into()), static_type: Some(named("App\\ChildRepo")) };
+    let bound = Context {
+        self_class: Some("App\\Repo".into()),
+        static_type: Some(named("App\\ChildRepo")),
+        ..Context::default()
+    };
     assert_eq!(r.method_return(&Type::Relative(Relative::This), "fluent", &bound), named("App\\ChildRepo"));
 
     // Lazy types built by hand.
