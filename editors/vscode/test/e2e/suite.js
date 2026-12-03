@@ -511,6 +511,10 @@ const checks = [
   }],
 ];
 
+// What the editor around the project does (gaps.js), before the check that restarts the server.
+const gaps = require("./gaps");
+checks.splice(checks.length - 1, 0, ...gaps.oneProjectChecks);
+
 /** The checks of a workspace with two folders, each a Laravel project (run.js makes it). */
 const second = process.env.PHOXITE_E2E_SECOND;
 const inFolder = (fsPath, root) => fsPath.toLowerCase().startsWith(root.toLowerCase() + path.sep);
@@ -1584,7 +1588,10 @@ const symfonyChecks = [
 exports.run = async function run() {
   const results = [];
   const byMode = {
-    "two-projects": twoProjectChecks,
+    "two-projects": [...twoProjectChecks, ...gaps.twoProjectChecks],
+    subfolder: gaps.subfolderChecks,
+    "server-on-path": gaps.serverOnPathChecks,
+    "server-relative": gaps.serverRelativeChecks,
     wordpress: wordpressChecks,
     drupal: drupalChecks,
     codeigniter: codeigniterChecks,

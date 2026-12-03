@@ -136,7 +136,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Phoxit
   registerRefactorings(context, refactorings);
   warnAboutOtherExtensions(context);
   await start(context);
-  return { laravel, refactorings };
+  // What the status item shows, for the end-to-end tests.
+  return { laravel, refactorings, status: () => statusView(status) };
 }
 
 export async function deactivate(): Promise<void> {
