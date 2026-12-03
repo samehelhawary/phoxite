@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — 2026-12-03
 
 - **Array functions keep the types of their elements.** A closure passed to `array_map`,
   `array_filter`, `array_find`, `usort` or `uasort` has its parameters typed by the array
