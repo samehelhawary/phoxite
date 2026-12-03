@@ -166,19 +166,45 @@ async function atItem(item: ItemContext | undefined, command: string): Promise<v
   await vscode.commands.executeCommand(command);
 }
 
-/** "Open Model View…": picks one of the project's models. */
-async function pickModel(context: vscode.ExtensionContext, laravel: Laravel): Promise<void> {
+/** One of the project's models, picked; nothing when there is none or none is picked. */
+async function pickedModel(laravel: Laravel): Promise<string | undefined> {
   const ctx = await shown(laravel.generationContext());
-  if (ctx === FAILED) return;
+  if (ctx === FAILED) return undefined;
   if (!ctx?.models.length) {
     void vscode.window.showInformationMessage("No Eloquent models were found in this workspace.");
-    return;
+    return undefined;
   }
   const picked = await vscode.window.showQuickPick(
     ctx.models.map((model) => ({ label: shortName(model), description: model, model })),
     { placeHolder: "Eloquent model", matchOnDescription: true },
   );
-  if (picked) await openModelView(context, laravel, picked.model);
+  return picked?.model;
+}
+
+/** "Open Model View…": picks one of the project's models. */
+async function pickModel(context: vscode.ExtensionContext, laravel: Laravel): Promise<void> {
+  const model = await pickedModel(laravel);
+  if (model) await openModelView(context, laravel, model);
+}
+
+/**
+ * Writes the `@property` tags of one model (picked), or of every model (`all`), to the
+ * docblocks of the classes.
+ */
+async function annotateModels(laravel: Laravel, all: boolean): Promise<void> {
+  const model = all ? undefined : await pickedModel(laravel);
+  if (!all && !model) return;
+  const applied = await laravel.modelAnnotations(model);
+  const edit = applied.edit as { documentChanges?: unknown[]; changes?: Record<string, unknown> };
+  const files = edit.documentChanges?.length ?? Object.keys(edit.changes ?? {}).length;
+  if (files === 0) {
+    void vscode.window.showInformationMessage(
+      all ? "The models' annotations are up to date." : `The annotations of ${shortName(model ?? "")} are up to date.`,
+    );
+    return;
+  }
+  await laravel.apply(applied);
+  void vscode.window.showInformationMessage(`Annotations written to ${count(files, "model")}.`);
 }
 
 /**
@@ -259,6 +285,14 @@ export function registerPages(context: vscode.ExtensionContext, laravel: Laravel
     vscode.commands.registerCommand(
       "phoxite.laravel.modelView",
       guarded(() => pickModel(context, laravel)),
+    ),
+    vscode.commands.registerCommand(
+      "phoxite.laravel.modelAnnotations",
+      guarded(() => annotateModels(laravel, false)),
+    ),
+    vscode.commands.registerCommand(
+      "phoxite.laravel.modelAnnotations.all",
+      guarded(() => annotateModels(laravel, true)),
     ),
     vscode.commands.registerCommand("phoxite.laravel.modelView.findUsages", (item?: ItemContext) =>
       atItem(item, "references-view.findReferences"),

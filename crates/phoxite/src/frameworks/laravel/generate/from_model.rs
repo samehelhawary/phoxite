@@ -11,6 +11,10 @@
 //!   `$fillable` (leaving out the key and the timestamps), or a new
 //!   `$fillable` when it has neither that nor `$guarded`.
 //!
+//! - **Generate model annotations** (**Update…** when it has some): the
+//!   `@property` tags of the model's columns, accessors and relations
+//!   ([`crate::frameworks::laravel::model_annotations`]).
+//!
 //! The new classes go to the module the model belongs to, else the
 //! application, and use the user's edited templates the front end last
 //! sent ([`PhpEngine::set_laravel_templates`]).
@@ -80,6 +84,21 @@ impl PhpEngine {
                 kind: REWRITE,
                 preferred: false,
                 edit: creation_edit(vec![file]),
+                open: None,
+            });
+        }
+
+        // The docblock's `@property` tags.
+        if let Some((file, edit)) = self.model_annotations_edit(&fqn) {
+            let has =
+                crate::frameworks::laravel::model_annotations::is_annotated(parsed.text(), class.loc.start as usize);
+            out.push(ImportAction {
+                title: format!("{} model annotations", if has { "Update" } else { "Generate" }),
+                kind: REWRITE,
+                preferred: false,
+                edit: crate::base::WorkspaceEdit {
+                    files: vec![crate::base::FileEdit::Edit { path: file, edits: vec![edit], version: None }],
+                },
                 open: None,
             });
         }

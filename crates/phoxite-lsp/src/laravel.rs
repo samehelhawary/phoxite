@@ -45,6 +45,7 @@ pub const STATUS: &str = "phoxite/laravel/status";
 pub const ROUTES: &str = "phoxite/laravel/routes";
 pub const MODEL_VIEW: &str = "phoxite/laravel/modelView";
 pub const ADD_COLUMNS: &str = "phoxite/laravel/addColumns";
+pub const MODEL_ANNOTATIONS: &str = "phoxite/laravel/modelAnnotations";
 pub const ARTISAN_COMMANDS: &str = "phoxite/laravel/artisanCommands";
 pub const GENERATION_CONTEXT: &str = "phoxite/laravel/generationContext";
 pub const NEW_MODEL: &str = "phoxite/laravel/newModel";
@@ -63,6 +64,7 @@ pub const METHODS: &[&str] = &[
     ROUTES,
     MODEL_VIEW,
     ADD_COLUMNS,
+    MODEL_ANNOTATIONS,
     ARTISAN_COMMANDS,
     GENERATION_CONTEXT,
     NEW_MODEL,
@@ -344,6 +346,11 @@ pub fn request(state: &State, method: &str, params: Value) -> Result<Value> {
                 ADD_COLUMNS => {
                     let edit = engine.laravel_add_columns(&p.class, &p.columns, p.fillable, &timestamp(p.timestamp))?;
                     json(applied(state, edit))
+                }
+                MODEL_ANNOTATIONS => {
+                    // Of one model, or of every one.
+                    let class = Some(p.class.as_str()).filter(|class| !class.is_empty());
+                    json(applied(state, engine.laravel_model_annotations(class)?))
                 }
                 NEW_MODEL => {
                     let spec: NewModel = spec(p.spec)?;

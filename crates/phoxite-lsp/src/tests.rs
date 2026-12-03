@@ -1420,6 +1420,15 @@ fn laravel_requests_for_the_client_ui() {
     let error = c.call(l::MODEL_VIEW, json!({ "class": "App\\Nope" })).unwrap_err();
     assert!(error.contains("not an Eloquent model"), "{error}");
 
+    // The model's `@property` tags: of one model, and of all.
+    let one = c.call(l::MODEL_ANNOTATIONS, json!({ "class": "App\\Models\\Post" })).unwrap();
+    assert!(one["edit"].to_string().contains("@property int $id"), "{one}");
+    assert!(one["edit"].to_string().contains("Post.php"), "{one}");
+    let all = c.call(l::MODEL_ANNOTATIONS, json!({})).unwrap();
+    assert!(all["edit"].to_string().contains("User.php"), "{all}");
+    let error = c.call(l::MODEL_ANNOTATIONS, json!({ "class": "App\\Nope" })).unwrap_err();
+    assert!(error.contains("not an Eloquent model"), "{error}");
+
     // Add columns: a migration and `$fillable`.
     let added = c
         .call(

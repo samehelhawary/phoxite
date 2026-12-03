@@ -220,6 +220,16 @@
         "category": "Laravel"
       },
       {
+        "command": "phoxite.laravel.modelAnnotations",
+        "title": "Generate Model Annotations…",
+        "category": "Laravel"
+      },
+      {
+        "command": "phoxite.laravel.modelAnnotations.all",
+        "title": "Generate Model Annotations for All Models",
+        "category": "Laravel"
+      },
+      {
         "command": "phoxite.laravel.artisan",
         "title": "Run Artisan Command…",
         "category": "Laravel"
@@ -784,6 +794,14 @@
         },
         {
           "command": "phoxite.laravel.modelView",
+          "when": "phoxite.laravel"
+        },
+        {
+          "command": "phoxite.laravel.modelAnnotations",
+          "when": "phoxite.laravel"
+        },
+        {
+          "command": "phoxite.laravel.modelAnnotations.all",
           "when": "phoxite.laravel"
         },
         {

@@ -75,6 +75,11 @@ export class Project {
     return this.request("addColumns", { class: cls, columns, fillable, timestamp: migrationTimestamp(new Date()) });
   }
 
+  /** The `@property` tags of model `cls`, of every model without it. */
+  modelAnnotations(cls?: string): Promise<Applied> {
+    return this.request("modelAnnotations", cls ? { class: cls } : {});
+  }
+
   artisanCommands(): Promise<ArtisanCommand[] | null> {
     return this.request("artisanCommands");
   }

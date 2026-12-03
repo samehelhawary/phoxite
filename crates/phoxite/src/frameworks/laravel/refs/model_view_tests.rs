@@ -51,6 +51,60 @@ fn edited(project: &Project, edit: &crate::base::WorkspaceEdit, rel: &str) -> St
 }
 
 #[test]
+fn model_annotations_are_written_once_and_kept_up_to_date() {
+    let project = Project::app();
+    let rel = "app/Models/Post.php";
+    let edit = project.engine.laravel_model_annotations(Some(POST_CLASS)).unwrap();
+    let text = edited(&project, &edit, rel);
+    for line in [
+        "/**
+ * @property int $id
+",
+        " * @property string $title
+",
+        " * @property PostStatus $status
+",
+        " * @property-read string $excerpt
+",
+        " * @property-read ?User $author
+",
+        " */
+class Post extends Model
+",
+    ] {
+        assert!(
+            text.contains(line),
+            "{line:?} in
+{text}"
+        );
+    }
+    assert!(
+        text.contains(
+            " $comments
+"
+        ) && text.contains(
+            " $published_at
+"
+        ),
+        "{text}"
+    );
+
+    // Written, there is nothing more to write; every model has its own.
+    std::fs::write(project.root.join(rel), &text).unwrap();
+    project.engine.files_changed(&[project.root.join(rel)], &[]);
+    assert!(project.engine.wait_idle(Duration::from_secs(60)));
+    assert!(project.engine.laravel_model_annotations(Some(POST_CLASS)).unwrap().files.is_empty());
+    let all = project.engine.laravel_model_annotations(None).unwrap();
+    assert!(!all.files.is_empty());
+    assert!(
+        all.files
+            .iter()
+            .all(|file| !matches!(file, FileEdit::Edit { path, .. } if project.relative(path.as_ref()) == rel))
+    );
+    assert!(project.engine.laravel_model_annotations(Some(r"App\Enums\PostStatus")).is_err());
+}
+
+#[test]
 fn model_view_shows_the_table_columns_members_and_related_classes() {
     let mut project = Project::app();
     project.add_files(&[
