@@ -13,6 +13,7 @@ import {
   State,
 } from "vscode-languageclient/node";
 import { type Other, OTHERS, conflictMessage, seenKey } from "./conflicts";
+import { withEditor } from "./editorSettings";
 import { guarded, message, registerServerCommand, running } from "./errors";
 import { Laravel } from "./laravel/api";
 import { registerCommands } from "./laravel/commands";
@@ -112,6 +113,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Phoxit
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("phoxite.laravel.detection")) void laravel.refreshStatus();
+      // The server reads these with its own settings.
+      if (["files.exclude", "files.associations"].some((s) => e.affectsConfiguration(s)) && client?.isRunning()) {
+        void client.sendNotification("workspace/didChangeConfiguration", { settings: settings() });
+      }
       // Another executable, or another log level, is used from the next start on.
       const setting = ["phoxite.server.path", "phoxite.server.logLevel"].find((s) => e.affectsConfiguration(s));
       if (setting) {
@@ -172,8 +177,13 @@ function notStarted(context: vscode.ExtensionContext, why: string): void {
   });
 }
 
-function settings(): unknown {
-  return vscode.workspace.getConfiguration("phoxite");
+/** The settings the server is sent: for `scope` (a workspace folder), else for everything. */
+function settings(scope?: vscode.Uri): unknown {
+  const files = vscode.workspace.getConfiguration("files", scope);
+  return withEditor(vscode.workspace.getConfiguration("phoxite", scope), {
+    exclude: files.get("exclude"),
+    associations: files.get("associations"),
+  });
 }
 
 async function start(context: vscode.ExtensionContext): Promise<void> {
@@ -211,6 +221,18 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     outputChannel: output,
     revealOutputChannelOn: RevealOutputChannelOn.Never,
     middleware: {
+      workspace: {
+        // What the server is told of the settings has what the editor hides and what
+        // it opens as PHP, here and when it asks for a folder's settings.
+        async configuration(params, token, next) {
+          const answer = await next(params, token);
+          if (!Array.isArray(answer)) return answer;
+          return answer.map((own, i) => {
+            const item = params.items[i];
+            return item?.section === "phoxite" ? settings(item.scopeUri ? vscode.Uri.parse(item.scopeUri) : undefined) : own;
+          });
+        },
+      },
       // The status item follows the server's indexing.
       handleWorkDoneProgress(token, params, next) {
         if (token === INDEXING) {

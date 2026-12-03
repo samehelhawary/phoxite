@@ -198,9 +198,10 @@ struct Located {
 impl Located {
     /// The project's settings: the client's with the file over them. Where the root is
     /// was settled before the file in it was read, so that file doesn't move it.
-    fn settings(&self, client: &Value, trusted: bool) -> (Settings, Vec<String>) {
+    fn settings(&self, client: &Value, trusted: bool, folder: &Path) -> (Settings, Vec<String>) {
         let (mut settings, mut rejected) = Settings::layered(client, self.file.as_ref(), trusted);
         settings.root = self.named.clone();
+        settings.editor.exclude = settings.editor.exclude_below(folder, &self.root);
         if self.misplaced {
             rejected.push("root".to_owned());
         }
@@ -385,7 +386,9 @@ impl State {
         let client = own.clone().unwrap_or_else(|| self.client_settings.read().0.clone());
         let trusted = self.is_trusted();
         let found = self.locate(&client, trusted, &folder, None);
-        let (settings, rejected) = found.settings(&client, trusted);
+        let (settings, rejected) = found.settings(&client, trusted, &folder);
+        // Before its first scan.
+        self.php_extensions(&settings.editor.php_extensions);
         let Located { root, file, file_in_root, .. } = found;
         let php = settings.engine_config();
         let config = engine_config(&self.cache_dir, &root, &php);
@@ -559,7 +562,7 @@ impl State {
                     let (root, misplaced) = project_root(&w.folder, &named);
                     Located { root, named, misplaced, file: w.file.take(), file_in_root: w.file_in_root }
                 };
-                let (settings, rejected) = found.settings(&client, trusted);
+                let (settings, rejected) = found.settings(&client, trusted, &w.folder);
                 w.file = found.file;
                 if found.root != w.root {
                     // Its project is somewhere else now: another engine.
@@ -587,6 +590,7 @@ impl State {
             // The severities the user chose are applied when problems are published.
             self.republish_below(&root);
         }
+        self.php_extensions(&[]);
         for (folder, own) in moved {
             self.remove_workspace(&folder);
             self.add_workspace_with(&folder, own);
@@ -594,6 +598,42 @@ impl State {
             hints = true;
         }
         hints
+    }
+
+    /// Reads as PHP the files with the extensions the workspaces' settings (and
+    /// `more`, those of one about to start) say the editor opens as PHP: the engines
+    /// running scan again, and the client is asked to watch such files.
+    fn php_extensions(&self, more: &[String]) {
+        let mut wanted: Vec<String> = more.to_vec();
+        wanted.extend(self.workspaces.read().iter().flat_map(|w| w.settings.editor.php_extensions.clone()));
+        let added = phoxite::project::add_php_extensions(&wanted);
+        if added.is_empty() {
+            return;
+        }
+        for engine in self.engines() {
+            engine.rescan();
+        }
+        if !self.support.watched_files {
+            return;
+        }
+        use lsp::notification::{DidChangeWatchedFiles, Notification as _};
+        use lsp::request::{RegisterCapability, Request as _};
+        let id = format!("phoxite/watched-files/{}", added.join(","));
+        let watchers = vec![lsp::FileSystemWatcher {
+            glob_pattern: lsp::GlobPattern::String(format!("**/*.{{{}}}", added.join(","))),
+            kind: None,
+        }];
+        let registration = lsp::Registration {
+            id: id.clone(),
+            method: DidChangeWatchedFiles::METHOD.into(),
+            register_options: serde_json::to_value(lsp::DidChangeWatchedFilesRegistrationOptions { watchers }).ok(),
+        };
+        let request = Request::new(
+            RequestId::from(id),
+            RegisterCapability::METHOD.to_owned(),
+            lsp::RegistrationParams { registrations: vec![registration] },
+        );
+        let _ = self.sender.send(Message::Request(request));
     }
 
     /// Gives the engine of workspace folder `folder`, started just now, the PHP

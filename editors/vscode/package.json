@@ -371,6 +371,12 @@
           "scope": "resource",
           "markdownDescription": "Globs of files and folders left out of the index (`node_modules`, `/storage`). `null`: `node_modules`, `.git`, `storage/framework` and `bootstrap/cache`. `vendor` is read through Composer's `installed.json` either way."
         },
+        "phoxite.useFilesExclude": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Leave out of the index what `files.exclude` hides, besides `phoxite.exclude`."
+        },
         "phoxite.inspections": {
           "type": "object",
           "default": {},

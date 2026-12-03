@@ -2351,6 +2351,57 @@ fn an_untitled_php_buffer_is_served() {
     c.shutdown();
 }
 
+/// What the editor hides isn't indexed, and what it opens as PHP is.
+#[test]
+fn the_editors_excludes_and_php_extensions_are_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    for folder in ["src", "legacy", "views"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    std::fs::write(root.join("composer.json"), "{}").unwrap();
+    std::fs::write(
+        root.join("src/Kept.php"),
+        "<?php
+class KeptThing {}
+",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("legacy/Old.php"),
+        "<?php
+class OldThing {}
+",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("views/page.phpxq"),
+        "<?php
+class PageThing {}
+",
+    )
+    .unwrap();
+    let mut c = Client::start(&root);
+    c.wait_indexed();
+    let found = |c: &mut Client, query: &str| -> bool {
+        let symbols = c.request::<r::WorkspaceSymbolRequest>(json!({ "query": query }));
+        symbols.as_array().is_some_and(|symbols| !symbols.is_empty())
+    };
+    assert!(found(&mut c, "OldThing"));
+    assert!(!found(&mut c, "PageThing"));
+
+    c.notify::<n::DidChangeConfiguration>(json!({
+        "settings": { "editor": { "exclude": ["/legacy", "**/nothing"], "phpExtensions": ["phpxq"] } }
+    }));
+    c.call_until("workspace/symbol", json!({ "query": "PageThing" }), |v| v.as_array().is_some_and(|a| !a.is_empty()));
+    c.call_until("workspace/symbol", json!({ "query": "OldThing" }), |v| v.as_array().is_some_and(|a| a.is_empty()));
+    assert!(found(&mut c, "KeptThing"));
+    // The client is asked to watch the files of the new extension.
+    let watched = c.requests.iter().any(|request| request.params.to_string().contains("**/*.{phpxq}"));
+    assert!(watched, "{:?}", c.requests.iter().map(|request| &request.method).collect::<Vec<_>>());
+    c.shutdown();
+}
+
 /// Each folder of a workspace has the settings the client has for it, and a file of a
 /// Composer project that is none of the folders is read in its own project.
 #[test]

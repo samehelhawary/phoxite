@@ -56,6 +56,28 @@ pub use walk::{ExcludeMatcher, walk_files};
 pub const PHP_EXTENSIONS: &[&str] =
     &["php", "phtml", "php3", "php4", "php5", "php7", "php8", "module", "install", "theme", "profile", "inc", "engine"];
 
+/// The extensions the editor says are PHP too (VS Code's `files.associations`), lower
+/// case. One list for the process: they are added, never taken back, so a file read as
+/// PHP stays one until the server starts again.
+static MORE_PHP_EXTENSIONS: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+/// Reads the files with `extensions` as PHP too. Returns the ones that are new.
+pub fn add_php_extensions(extensions: &[String]) -> Vec<String> {
+    let mut known = MORE_PHP_EXTENSIONS.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut added = Vec::new();
+    for extension in extensions {
+        let extension = extension.trim().trim_start_matches('.').to_ascii_lowercase();
+        let plain = !extension.is_empty()
+            && extension.len() <= 16
+            && extension.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if plain && !PHP_EXTENSIONS.contains(&extension.as_str()) && !known.contains(&extension) {
+            known.push(extension.clone());
+            added.push(extension);
+        }
+    }
+    added
+}
+
 /// Why a file belongs to the project.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {
@@ -434,11 +456,15 @@ impl LibraryRoot {
     }
 }
 
-/// Whether `path` has one of the [`PHP_EXTENSIONS`].
+/// Whether `path` has one of the [`PHP_EXTENSIONS`], or one the editor added
+/// ([`add_php_extensions`]).
 pub fn is_php_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| PHP_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(ext)))
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else { return false };
+    if PHP_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(ext)) {
+        return true;
+    }
+    let more = MORE_PHP_EXTENSIONS.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    more.iter().any(|known| known.eq_ignore_ascii_case(ext))
 }
 
 /// The existing PHP files `file` loads with `require`/`include` (`_once` or

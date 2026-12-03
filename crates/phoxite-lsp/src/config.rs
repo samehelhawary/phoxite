@@ -61,6 +61,40 @@ pub struct Settings {
     pub inlay_hints: InlayHintSettings,
     pub templates: TemplateSettings,
     pub analyzers: AnalyzerSettings,
+    /// What the editor itself is set to, which its extension passes on. Never read
+    /// from the project's settings file.
+    pub editor: EditorSettings,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EditorSettings {
+    /// What the editor hides (VS Code's `files.exclude`), as exclude globs relative to
+    /// the workspace folder. They add to `exclude`.
+    pub exclude: Vec<String>,
+    /// Extensions the editor opens as PHP (`files.associations`): indexed too.
+    pub php_extensions: Vec<String>,
+}
+
+impl EditorSettings {
+    /// The excludes as the project in `root` (the workspace folder `folder`, or a
+    /// folder inside it) reads them: a glob anchored at the workspace folder is one
+    /// anchored at the root, or about another part of the folder.
+    pub fn exclude_below(&self, folder: &Path, root: &Path) -> Vec<String> {
+        let inside = root.strip_prefix(folder).unwrap_or(Path::new("")).to_string_lossy().replace('\\', "/");
+        if inside.is_empty() {
+            return self.exclude.clone();
+        }
+        let prefix = format!("/{inside}/");
+        self.exclude
+            .iter()
+            .filter_map(|glob| match glob.strip_prefix(&prefix) {
+                Some(rest) => Some(format!("/{rest}")),
+                None if glob.starts_with('/') => None,
+                None => Some(glob.clone()),
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -137,10 +171,11 @@ impl Settings {
     }
 
     pub fn engine_config(&self) -> PhpConfig {
-        let excludes = match &self.exclude {
+        let mut excludes = match &self.exclude {
             Some(own) => own.clone(),
             None => DEFAULT_EXCLUDES.iter().map(|s| s.to_string()).collect(),
         };
+        excludes.extend(self.editor.exclude.iter().filter(|glob| !glob.trim().is_empty()).cloned());
         let inspections = self
             .inspections
             .iter()
@@ -276,6 +311,9 @@ fn project_settings(file: &Value, trusted: bool) -> Value {
         let mut ignored = Vec::new();
         if members.remove("analyzers").is_some() {
             ignored.push("analyzers");
+        }
+        if members.remove("editor").is_some() {
+            ignored.push("editor");
         }
         if members.get_mut("laravel").and_then(Value::as_object_mut).and_then(|l| l.remove("database")).is_some() {
             ignored.push("laravel.database");
@@ -626,6 +664,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_editors_excludes_are_read_from_the_project_root() {
+        let editor = EditorSettings {
+            exclude: vec!["/backend/var".into(), "/frontend/dist".into(), "**/cache".into(), "tmp".into()],
+            php_extensions: vec![],
+        };
+        let folder = Path::new("/work/site");
+        assert_eq!(editor.exclude_below(folder, folder), editor.exclude);
+        assert_eq!(editor.exclude_below(folder, &folder.join("backend")), ["/var", "**/cache", "tmp"]);
+        // The project's file doesn't say what the editor hides.
+        let file = serde_json::json!({ "editor": { "exclude": ["/src"] }, "phpVersion": "8.1" });
+        let (settings, _) = Settings::layered(&Value::Null, Some(&file), true);
+        assert_eq!((settings.editor, settings.php_version.as_str()), (EditorSettings::default(), "8.1"));
+    }
+
     /// The schema of `phoxite.json` (the VS Code extension validates the file with it)
     /// has every setting a project file may set, with the default the server uses.
     #[test]
@@ -637,6 +690,7 @@ mod tests {
         // What `project_settings` never takes from the file isn't in its schema.
         let mut settings = serde_json::to_value(Settings::default()).unwrap();
         settings.as_object_mut().unwrap().remove("analyzers");
+        settings.as_object_mut().unwrap().remove("editor");
         settings["laravel"].as_object_mut().unwrap().remove("database");
         assert_eq!(schema_defaults(&schema), settings);
 
