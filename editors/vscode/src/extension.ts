@@ -24,7 +24,7 @@ import { Refactorings, registerRefactorings } from "./refactor/commands";
 import { openable, parseRoutes, routePicks } from "./routes";
 import { withOwnCommand } from "./serverCommands";
 import { type ServerSource, bundledName, chosenServer, configuredServer, onPath } from "./serverPath";
-import { type ServerStatus, statusView } from "./status";
+import { type ServerStatus, type StatusView, statusView } from "./status";
 
 let client: LanguageClient | undefined;
 let output: vscode.LogOutputChannel | undefined;
@@ -75,6 +75,8 @@ async function statusActions(context: vscode.ExtensionContext): Promise<void> {
 export interface PhoxiteApi {
   laravel: Laravel;
   refactorings: Refactorings;
+  /** What the status item shows now. */
+  status(): StatusView;
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<PhoxiteApi> {
@@ -136,7 +138,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Phoxit
   registerRefactorings(context, refactorings);
   warnAboutOtherExtensions(context);
   await start(context);
-  // What the status item shows, for the end-to-end tests.
   return { laravel, refactorings, status: () => statusView(status) };
 }
 
