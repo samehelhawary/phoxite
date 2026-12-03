@@ -24,8 +24,7 @@ use crate::engine::PhpEngine;
 use crate::inspect::fixes::{doc_type, line_indent};
 use crate::names::FileNames;
 use crate::syntax::{LineIndex, ParsedFile};
-use crate::types::provider::{AttributeOrigin, MagicTarget};
-use crate::types::{Context, Type};
+use crate::types::provider::{AttributeOrigin, LaravelProvider, MagicTarget};
 
 /// One tag: `@property` (or `-read`) `ty $name`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,7 +143,8 @@ impl PhpEngine {
         let names = FileNames::resolve(parsed);
         let scope = names.scope_at(at);
         let resolver = self.resolver();
-        let members = resolver.providers().magic_members(&Type::named(fqn), &resolver, &Context::default());
+        // Also what the docblock documents already: its tags are written anew.
+        let members = LaravelProvider::model_attributes(&resolver, fqn);
         let mut groups: [Vec<Tag>; 3] = Default::default();
         for member in members.iter().filter(|member| !member.is_static) {
             let MagicTarget::Attribute { ty, origin, .. } = &member.target else { continue };

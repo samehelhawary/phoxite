@@ -1445,10 +1445,34 @@ impl LaravelProvider {
     /// winning); `counted` are the count properties the query that loaded
     /// it gives it ([`Self::counted_in`]).
     fn attributes(resolver: &Resolver<'_>, model: &ClassModel, counted: &[String], out: &mut Vec<MagicMember>) {
+        Self::attributes_with(resolver, model, counted, false, out);
+    }
+
+    /// What model `class` gives its objects whatever its docblock says: the
+    /// attributes a `@property` tag documents too, with the types the model's
+    /// code and tables give them. For writing those tags.
+    pub(crate) fn model_attributes(resolver: &Resolver<'_>, class: &str) -> Vec<MagicMember> {
+        let mut out = Vec::new();
+        if let Some(model) = resolver.class_model(class).filter(|model| model.is_subclass_of(MODEL)) {
+            Self::attributes_with(resolver, &model, &[], true, &mut out);
+        }
+        out
+    }
+
+    /// [`Self::attributes`]; with `documented`, a `@property` tag of the name
+    /// doesn't stand for the attribute.
+    fn attributes_with(
+        resolver: &Resolver<'_>,
+        model: &ClassModel,
+        counted: &[String],
+        documented: bool,
+        out: &mut Vec<MagicMember>,
+    ) {
         let class = model.fqn().to_owned();
         let mut found: Vec<MagicMember> = Vec::new();
         let push = |found: &mut Vec<MagicMember>, name: String, origin: AttributeOrigin| {
-            if model.property(&name).is_some() || found.iter().any(|known| known.name == name) {
+            let taken = model.property(&name).is_some_and(|property| !(documented && property.magic().is_some()));
+            if taken || found.iter().any(|known| known.name == name) {
                 return;
             }
             let Some(ty) = Self::model_property(resolver, &class, &name) else { return };

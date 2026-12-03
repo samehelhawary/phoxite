@@ -94,6 +94,20 @@ class Post extends Model
     project.engine.files_changed(&[project.root.join(rel)], &[]);
     assert!(project.engine.wait_idle(Duration::from_secs(60)));
     assert!(project.engine.laravel_model_annotations(Some(POST_CLASS)).unwrap().files.is_empty());
+    // A type changed by hand is put right; a tag of a name the model doesn't give stays.
+    let wrong = text.replace("@property int $id", "@property string $id\n * @property string $legacy_field");
+    assert_ne!(wrong, text);
+    std::fs::write(project.root.join(rel), &wrong).unwrap();
+    project.engine.files_changed(&[project.root.join(rel)], &[]);
+    assert!(project.engine.wait_idle(Duration::from_secs(60)));
+    let update = project.engine.laravel_model_annotations(Some(POST_CLASS)).unwrap();
+    let righted = edited(&project, &update, rel);
+    assert!(righted.contains(" * @property int $id\n"), "{righted}");
+    assert!(righted.contains(" * @property string $legacy_field\n"), "{righted}");
+    assert!(!righted.contains("@property string $id"), "{righted}");
+    std::fs::write(project.root.join(rel), &righted).unwrap();
+    project.engine.files_changed(&[project.root.join(rel)], &[]);
+    assert!(project.engine.wait_idle(Duration::from_secs(60)));
     let all = project.engine.laravel_model_annotations(None).unwrap();
     assert!(!all.files.is_empty());
     assert!(
