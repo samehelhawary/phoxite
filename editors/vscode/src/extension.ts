@@ -17,6 +17,7 @@ import { withEditor } from "./editorSettings";
 import { guarded, message, registerServerCommand, running } from "./errors";
 import { Laravel } from "./laravel/api";
 import { registerCommands } from "./laravel/commands";
+import { registerLogs } from "./laravel/logs";
 import { registerPages } from "./laravel/pages";
 import { registerRoutes } from "./laravel/routesView";
 import { Refactorings, registerRefactorings } from "./refactor/commands";
@@ -131,6 +132,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Phoxit
   registerRoutes(context, laravel);
   registerPages(context, laravel);
   registerCommands(context, laravel);
+  registerLogs(context, laravel);
   registerRefactorings(context, refactorings);
   warnAboutOtherExtensions(context);
   await start(context);

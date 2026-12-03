@@ -230,6 +230,11 @@
         "category": "Laravel"
       },
       {
+        "command": "phoxite.laravel.log",
+        "title": "Show Laravel Log",
+        "category": "Laravel"
+      },
+      {
         "command": "phoxite.laravel.artisan",
         "title": "Run Artisan Command…",
         "category": "Laravel"
@@ -802,6 +807,10 @@
         },
         {
           "command": "phoxite.laravel.modelAnnotations.all",
+          "when": "phoxite.laravel"
+        },
+        {
+          "command": "phoxite.laravel.log",
           "when": "phoxite.laravel"
         },
         {
