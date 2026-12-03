@@ -43,5 +43,45 @@ export function serverProblem(
   }
   return exists(bundled)
     ? null
-    : "this package has no language server for your platform. Set `phoxite.server.path` to a phoxite-lsp executable.";
+    : "this package has no language server for your platform, and none is on `PATH`. Install phoxite-lsp where `PATH` finds it, or set `phoxite.server.path` to the executable.";
+}
+
+/** The folders of `PATH` are separated by `;` on Windows, by `:` elsewhere. */
+const separator = (platform: NodeJS.Platform) => (platform === "win32" ? ";" : ":");
+
+/** `phoxite-lsp` in the first folder of `PATH` that has it. */
+export function onPath(
+  pathVariable: string | undefined,
+  platform: NodeJS.Platform,
+  exists: (file: string) => boolean,
+): string | undefined {
+  const join = platform === "win32" ? path.win32.join : path.posix.join;
+  for (const raw of (pathVariable ?? "").split(separator(platform))) {
+    // Windows allows a folder in quotes.
+    const folder = raw.trim().replace(/^"(.*)"$/, "$1");
+    if (!folder) continue;
+    const candidate = join(folder, bundledName(platform));
+    if (exists(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/** Where the server that runs comes from. */
+export type ServerSource = "setting" | "bundled" | "path";
+
+/**
+ * The server to start: the one the setting names, else the bundled one, else the one on
+ * `PATH` (`found`). A setting that names nothing there is a problem, not a reason to
+ * run another server than the one asked for.
+ */
+export function chosenServer(
+  configured: string | undefined,
+  bundled: string,
+  found: string | undefined,
+  exists: (file: string) => boolean,
+): { command: string; source: ServerSource; problem: string | null } {
+  if (configured) return { command: configured, source: "setting", problem: serverProblem(configured, bundled, exists) };
+  if (exists(bundled)) return { command: bundled, source: "bundled", problem: null };
+  if (found) return { command: found, source: "path", problem: null };
+  return { command: bundled, source: "bundled", problem: serverProblem(undefined, bundled, exists) };
 }

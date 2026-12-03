@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import test from "node:test";
-import { bundledName, configuredServer, serverProblem } from "../src/serverPath.ts";
+import { bundledName, chosenServer, configuredServer, onPath, serverProblem } from "../src/serverPath.ts";
 
 const context = { home: path.resolve("/home/me"), folders: [path.resolve("/work/app")] };
 const folder = context.folders[0];
@@ -41,4 +41,26 @@ test("a server that isn't there is named before it is started", () => {
   assert.match(serverProblem(configured, bundled, only(bundled)) ?? "", /phoxite\.server\.path.*doesn't exist/);
   assert.equal(bundledName("win32"), "phoxite-lsp.exe");
   assert.equal(bundledName("darwin"), "phoxite-lsp");
+});
+
+test("without a bundled server, the one on PATH is started", () => {
+  const only = (...files: string[]) => (candidate: string) => files.includes(candidate);
+  assert.equal(onPath("/usr/bin:/opt/phoxite/bin", "linux", only("/opt/phoxite/bin/phoxite-lsp")), "/opt/phoxite/bin/phoxite-lsp");
+  assert.equal(onPath("/usr/bin::", "linux", () => false), undefined);
+  assert.equal(onPath(undefined, "linux", () => true), undefined);
+  // Windows: its separator, its file name, a folder in quotes.
+  const tools = "C:" + String.fromCharCode(92) + "Tools";
+  const exe = tools + String.fromCharCode(92) + "phoxite-lsp.exe";
+  assert.equal(onPath('C:/Windows;"' + tools + '"', "win32", only(exe)), exe);
+
+  const bundled = path.resolve("/ext/server/phoxite-lsp");
+  const found = "/opt/phoxite/bin/phoxite-lsp";
+  const configured = path.resolve("/home/me/phoxite-lsp");
+  // The bundled server first; the one on PATH when the package has none.
+  assert.deepEqual(chosenServer(undefined, bundled, found, only(bundled)), { command: bundled, source: "bundled", problem: null });
+  assert.deepEqual(chosenServer(undefined, bundled, found, () => false), { command: found, source: "path", problem: null });
+  assert.match(chosenServer(undefined, bundled, undefined, () => false).problem ?? "", /none is on .PATH./);
+  // The setting wins, also when it is wrong.
+  assert.equal(chosenServer(configured, bundled, found, only(configured, bundled)).source, "setting");
+  assert.match(chosenServer(configured, bundled, found, only(bundled)).problem ?? "", /doesn't exist/);
 });

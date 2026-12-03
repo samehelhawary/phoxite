@@ -62,6 +62,9 @@ test("the status item says what the server does", () => {
     { text: "Phoxite: Laravel", detail: "phoxite-lsp 0.3.0 · 50 files, 312 declarations", busy: false, severity: "information" },
   );
   assert.equal(statusView({ ...base, server: "running" }).text, "Phoxite");
+  // A server that isn't this package's own says where it comes from.
+  assert.equal(statusView({ ...base, server: "running", version: "0.3.0", from: "path" }).detail, "phoxite-lsp 0.3.0 (from PATH)");
+  assert.equal(statusView({ ...base, server: "running", from: "setting" }).detail, "phoxite-lsp (phoxite.server.path)");
   // The frameworks the server names; an older server only says whether it is Laravel.
   assert.equal(statusView({ ...base, server: "running", frameworks: ["WordPress"] }).text, "Phoxite: WordPress");
   assert.equal(

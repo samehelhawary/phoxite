@@ -16,6 +16,8 @@ export interface ServerStatus {
   indexed?: string;
   /** Why it didn't start. */
   problem?: string;
+  /** Where the server that runs comes from, when it isn't the one of this package. */
+  from?: "setting" | "path";
 }
 
 export interface StatusView {
@@ -50,7 +52,8 @@ export function statusView(status: ServerStatus): StatusView {
       if (status.indexing) {
         return { text: "Phoxite: indexing", detail: "Reading the project's PHP files", busy: true, severity: "information" };
       }
-      const parts = [`phoxite-lsp${version}`];
+      const from = status.from === "path" ? " (from PATH)" : status.from === "setting" ? " (phoxite.server.path)" : "";
+      const parts = [`phoxite-lsp${version}${from}`];
       if (status.indexed) parts.push(status.indexed);
       return {
         text: frameworksText(status),

@@ -23,7 +23,7 @@ import { registerRoutes } from "./laravel/routesView";
 import { Refactorings, registerRefactorings } from "./refactor/commands";
 import { openable, parseRoutes, routePicks } from "./routes";
 import { withOwnCommand } from "./serverCommands";
-import { bundledName, configuredServer, serverProblem } from "./serverPath";
+import { type ServerSource, bundledName, chosenServer, configuredServer, onPath } from "./serverPath";
 import { type ServerStatus, statusView } from "./status";
 
 let client: LanguageClient | undefined;
@@ -158,15 +158,18 @@ async function stop(): Promise<void> {
   }
 }
 
-/** The server executable (the setting, else the one bundled for this platform), or why there is none. */
-function server(context: vscode.ExtensionContext): { command: string; problem: string | null } {
+/**
+ * The server executable (the setting, else the one bundled for this platform, else the
+ * one on `PATH`), or why there is none.
+ */
+function server(context: vscode.ExtensionContext): { command: string; source: ServerSource; problem: string | null } {
   const configured = configuredServer(vscode.workspace.getConfiguration("phoxite").get<string>("server.path"), {
     home: os.homedir(),
     folders: (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath),
     exists: fs.existsSync,
   });
   const bundled = path.join(context.extensionPath, "server", bundledName(process.platform));
-  return { command: configured ?? bundled, problem: serverProblem(configured, bundled, fs.existsSync) };
+  return chosenServer(configured, bundled, onPath(process.env.PATH, process.platform, fs.existsSync), fs.existsSync);
 }
 
 /** Says the server isn't there, with what helps; doesn't wait for the answer. */
@@ -209,7 +212,7 @@ function settings(scope?: vscode.Uri): unknown {
 
 async function start(context: vscode.ExtensionContext): Promise<void> {
   show({ server: "starting", problem: undefined, indexing: false, indexed: undefined });
-  const { command, problem } = server(context);
+  const { command, source, problem } = server(context);
   if (problem) {
     notStarted(context, problem);
     return;
@@ -306,7 +309,11 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       } else if (e.newState === State.Starting) {
         show({ server: "starting", problem: undefined });
       } else if (e.newState === State.Running) {
-        show({ server: "running", version: starting.initializeResult?.serverInfo?.version });
+        show({
+          server: "running",
+          version: starting.initializeResult?.serverInfo?.version,
+          from: source === "bundled" ? undefined : source,
+        });
         if (attached) void laravel.refreshStatus();
       }
     }),
