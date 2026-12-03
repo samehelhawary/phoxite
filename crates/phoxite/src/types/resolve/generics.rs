@@ -118,6 +118,11 @@ pub fn substitute(ty: &Type, bindings: &Bindings) -> Type {
     })
 }
 
+/// True when every member of `ty` is a literal string or integer.
+fn is_literals(ty: &Type) -> bool {
+    ty.members().iter().all(|member| matches!(member, Type::LiteralString(_) | Type::LiteralInt(_)))
+}
+
 /// True when `ty` mentions a template parameter, `static<…>`/`self<…>` or
 /// an open type operator.
 pub fn is_generic(ty: &Type) -> bool {
@@ -405,6 +410,24 @@ impl Resolver<'_> {
         if let Some(args) = args {
             let args = args();
             self.infer_args(params, &args, &names, &mut inferred);
+            // A template bounded by literals (`K of 'user'|'post'`) is the
+            // literal passed for it, not its widened type: `Shape[K]` and a
+            // conditional on K pick by it.
+            for param in own.iter().filter(|param| param.bound.as_ref().is_some_and(is_literals)) {
+                let template = Type::Template(param.name.clone());
+                for (position, arg) in args.iter().enumerate() {
+                    let target = match &arg.name {
+                        Some(name) => params.iter().find(|param| param.name.as_deref() == Some(name.as_str())),
+                        None => params.get(position),
+                    };
+                    if !arg.spread
+                        && is_literals(&arg.ty)
+                        && target.is_some_and(|target| !target.variadic && target.ty == template)
+                    {
+                        inferred.insert(param.name.clone(), arg.ty.clone());
+                    }
+                }
+            }
             for (position, arg) in args.iter().enumerate() {
                 let at = match &arg.name {
                     Some(name) => params.iter().position(|param| param.name.as_deref() == Some(name.as_str())),

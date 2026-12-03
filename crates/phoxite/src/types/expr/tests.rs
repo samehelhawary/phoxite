@@ -756,3 +756,18 @@ fn a_bounded_template_has_the_members_of_its_bound() {
         ("/**\n * @template T\n * @param T $x\n */\nfunction f($x) { $x->chapters()/*|*/; }", "mixed"),
     ]);
 }
+
+#[test]
+fn a_template_bounded_by_literals_is_the_literal_passed() {
+    let part = |body: &str| {
+        format!(
+            "/**\n * @template K of 'a'|'b'\n * @param K $k\n * @return array{{a: Book, b: Author}}[K]\n */\nfunction part(string $k) {{ return untyped(); }}\n{body}"
+        )
+    };
+    check(&[
+        (part("part('b')/*|*/;").as_str(), r"Lib\Author"),
+        (part("part(k: 'a')/*|*/;").as_str(), r"Lib\Book"),
+        // Not a literal: any of them.
+        (part("function f(string $s) { part($s)/*|*/; }").as_str(), r"Lib\Book|Lib\Author"),
+    ]);
+}
