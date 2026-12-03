@@ -342,9 +342,23 @@ final class Example
     }
 }
 "#;
-    let full = p.hints_with(text, None, InlayHintSettings { array_shapes: ArrayShapeHints::Full });
+    let full =
+        p.hints_with(text, None, InlayHintSettings { array_shapes: ArrayShapeHints::Full, ..Default::default() });
     assert!(full.contains("$fields⟨: array{id: int, name: int}|array{id: int, status: int}⟩ ="), "{full}");
     assert!(full.contains("$one⟨: array{id: int, name: int}⟩ ="), "{full}");
+
+    // Each kind of hint is shown unless the settings say otherwise.
+    let call = "<?php
+function lend(string $isbn, int $days) {}
+$due = lend('1', 14);
+$n = strlen('a') + 1;
+";
+    let both = p.hints(call, None);
+    assert!(both.contains("lend(⟨isbn:⟩'1', ⟨days:⟩14)") && both.contains("$n⟨: int⟩ ="), "{both}");
+    let types = p.hints_with(call, None, InlayHintSettings { parameter_names: false, ..Default::default() });
+    assert!(types.contains("lend('1', 14)") && types.contains("$n⟨: int⟩ ="), "{types}");
+    let names = p.hints_with(call, None, InlayHintSettings { types: false, ..Default::default() });
+    assert!(names.contains("lend(⟨isbn:⟩'1', ⟨days:⟩14)") && names.contains("$n ="), "{names}");
 
     // Compact unless the settings say otherwise.
     let compact = InlayHintSettings::default();

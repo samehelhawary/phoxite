@@ -51,5 +51,7 @@ are in [inspections.md](inspections.md).
 | `format.lineWidth` | integer | `120` | The line length Format Document tries to stay within. |
 | `format.tool` | `phoxite`, `pint` | `"phoxite"` | What formats a whole PHP file: `phoxite` (the built-in formatter) or `pint` (the project's Laravel Pint). A selection, and Blade files, are always formatted by Phoxite. |
 | `format.twig` | `phoxite`, `prettier` | `"phoxite"` | What formats a whole Twig template: `phoxite` (the built-in formatter: indentation and the spacing inside tags) or `prettier` (the project's Prettier with a Twig plugin, which also rewraps lines and formats the JavaScript and CSS inside). A selection is always formatted by Phoxite. |
+| `inlayHints.parameterNames` | boolean | `true` | Show the names of the parameters before a call's arguments. |
+| `inlayHints.types` | boolean | `true` | Show the types of variables, and of closures' parameters and returns. |
 | `inlayHints.arrayShapes` | `compact`, `full` | `"compact"` | How an array shape reads in a type inlay hint: `compact` (`array`, once in a union of shapes) or `full` (with its keys and their types, `array{id: int, name: string}`). The hint's tooltip and hover show the full type either way. |
 | `templates.path` | string | `""` | The folder of the edited generator templates, relative to the project. Empty: `.phoxite/templates`. |

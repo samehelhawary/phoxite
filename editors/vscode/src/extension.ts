@@ -92,6 +92,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Phoxit
       guarded(() => statusActions(context)),
     ),
     vscode.commands.registerCommand("phoxite.restart", () => restart(context)),
+    vscode.commands.registerCommand("phoxite.toggleInlayHints", guarded(toggleInlayHints)),
     vscode.commands.registerCommand("phoxite.showOutput", () => output?.show()),
     vscode.commands.registerCommand("phoxite.showLog", () => output?.show()),
     vscode.commands.registerCommand(
@@ -175,6 +176,24 @@ function notStarted(context: vscode.ExtensionContext, why: string): void {
     else if (choice === "Open Settings") void vscode.commands.executeCommand("workbench.action.openSettings", "phoxite.server.path");
     else if (choice === "Restart") void restart(context);
   });
+}
+
+/** Turns Phoxite's inlay hints off when any is shown, on otherwise; written where they are set now. */
+async function toggleInlayHints(): Promise<void> {
+  const scope = vscode.window.activeTextEditor?.document.uri;
+  const hints = vscode.workspace.getConfiguration("phoxite.inlayHints", scope);
+  const kinds = ["parameterNames", "types"];
+  const on = !kinds.some((kind) => hints.get<boolean>(kind, true));
+  for (const kind of kinds) {
+    const set = hints.inspect<boolean>(kind);
+    const target =
+      set?.workspaceFolderValue !== undefined
+        ? vscode.ConfigurationTarget.WorkspaceFolder
+        : set?.workspaceValue !== undefined
+          ? vscode.ConfigurationTarget.Workspace
+          : vscode.ConfigurationTarget.Global;
+    await hints.update(kind, on, target);
+  }
 }
 
 /** The settings the server is sent: for `scope` (a workspace folder), else for everything. */

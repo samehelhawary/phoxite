@@ -96,6 +96,10 @@ impl PhpEngine {
         };
         HintWalker.walk_program(parsed.program(), &mut hints);
         let mut out = hints.out;
+        out.retain(|hint| match hint.kind {
+            InlayHintKind::Parameter => settings.parameter_names,
+            InlayHintKind::Type => settings.types,
+        });
         out.sort_by_key(|hint| (hint.position.line, hint.position.col));
         Some(out)
     }

@@ -139,6 +139,16 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "parameterNames": {
+          "description": "Show the names of the parameters before a call's arguments.",
+          "type": "boolean",
+          "default": true
+        },
+        "types": {
+          "description": "Show the types of variables, and of closures' parameters and returns.",
+          "type": "boolean",
+          "default": true
+        },
         "arrayShapes": {
           "description": "How an array shape reads in a type inlay hint: `compact` (`array`, once in a union of shapes) or `full` (with its keys and their types, `array{id: int, name: string}`). The hint's tooltip and hover show the full type either way.",
           "enum": ["compact", "full"],

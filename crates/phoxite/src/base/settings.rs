@@ -223,11 +223,21 @@ impl Default for LaravelSettings {
 }
 
 /// What the inlay hints show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct InlayHintSettings {
+    /// The names of the parameters, before a call's arguments.
+    pub parameter_names: bool,
+    /// The types of variables, closures' parameters and returns.
+    pub types: bool,
     /// How an array shape reads in a type hint.
     pub array_shapes: ArrayShapeHints,
+}
+
+impl Default for InlayHintSettings {
+    fn default() -> Self {
+        Self { parameter_names: true, types: true, array_shapes: ArrayShapeHints::default() }
+    }
 }
 
 /// How an array shape reads in a type hint. The hint's tooltip has the full

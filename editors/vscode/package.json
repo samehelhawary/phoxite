@@ -160,6 +160,11 @@
     ],
     "commands": [
       {
+        "command": "phoxite.toggleInlayHints",
+        "title": "Toggle Inlay Hints",
+        "category": "Phoxite"
+      },
+      {
         "command": "phoxite.restart",
         "title": "Restart the Language Server",
         "category": "Phoxite"
@@ -663,6 +668,18 @@
             "Phoxite's own formatter: the indentation of every line and the spacing inside tags. Needs nothing installed.",
             "The project's Prettier (`node_modules/prettier`, with its configuration and a plugin that reads Twig, such as `@zackad/prettier-plugin-twig`), run with the Node.js of `phoxite.analyzers.nodePath`. It also rewraps lines and formats the JavaScript and CSS inside. Only in a trusted workspace; when the project doesn't install Prettier, or Prettier fails, Phoxite's formatter is used."
           ]
+        },
+        "phoxite.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Show the names of the parameters before a call's arguments."
+        },
+        "phoxite.inlayHints.types": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Show the types of variables, and of closures' parameters and returns."
         },
         "phoxite.inlayHints.arrayShapes": {
           "type": "string",
