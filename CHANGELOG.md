@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Array functions keep the types of their elements.** A closure passed to `array_map`,
+  `array_filter`, `array_find`, `usort` or `uasort` has its parameters typed by the array
+  (`array_map(fn ($user) => $user->name, $users)` completes on `$user`), and what
+  `array_map`, `array_filter`, `array_values`, `array_reverse`, `array_slice` and
+  `array_unique` return has the elements' type, not a bare `array`.
+- **Fixed:** inside the function, method or class that declares `@template T of User`, a
+  value of type `T` had no members: no completion after `$x->`, no go to definition. It
+  has the members of its bound now.
+- **Fixed:** a template bounded by literals (`@template K of 'user'|'post'`) was bound to
+  `string` at a call passing `'post'`, so `@return array{user: User, post: Post}[K]` was
+  either of them. It is the literal passed.
+- **Fixed:** the first-class callable of a generic function or method (`id(...)`, `id(?)`)
+  returned `mixed`, so `new User() |> id(...)` and `$f = id(...); $f($user)` lost the type
+  of what they were given.
+
 ## 0.14.2 — 2026-12-01
 
 - **Fixed:** the Eloquent model view of a project whose dependencies are not installed
