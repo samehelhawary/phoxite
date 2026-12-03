@@ -26,13 +26,50 @@ pub fn lsp_range(r: e::Range) -> lsp::Range {
     lsp::Range::new(lsp_pos(r.start), lsp_pos(r.end))
 }
 
-/// The file a `file:` URI names, without Windows' `\\?\` prefix.
+/// The documents that are no file (an editor's `untitled:` buffer), each with the path
+/// that stands for it: the engine knows a document by a path, the client by its URI.
+static SCRATCH: std::sync::RwLock<Vec<(Url, PathBuf)>> = std::sync::RwLock::new(Vec::new());
+static NEXT_SCRATCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// The folder, inside a project, of the paths that stand for documents that are no file.
+pub const SCRATCH_DIR: &str = ".phoxite-untitled";
+
+/// Gives the document `uri`, which is no file, a path in `dir` to stand for it until
+/// [`forget_scratch`]: [`path_of`] and [`uri_of`] then take one for the other.
+pub fn scratch(uri: &Url, dir: &Path) -> PathBuf {
+    let mut scratch = SCRATCH.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((_, path)) = scratch.iter().find(|(known, _)| known == uri) {
+        return path.clone();
+    }
+    let n = NEXT_SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(SCRATCH_DIR).join(format!("untitled-{n}.php"));
+    scratch.push((uri.clone(), path.clone()));
+    path
+}
+
+/// The document `uri` was closed: its path stands for nothing.
+pub fn forget_scratch(uri: &Url) {
+    SCRATCH.write().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(known, _)| known != uri);
+}
+
+/// The file a `file:` URI names, without Windows' `\\?\` prefix; for a document that is
+/// no file, the path that stands for it ([`scratch`]).
 pub fn path_of(uri: &Url) -> Option<PathBuf> {
+    if uri.scheme() != "file" {
+        let scratch = SCRATCH.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        return scratch.iter().find(|(known, _)| known == uri).map(|(_, path)| path.clone());
+    }
     let path = uri.to_file_path().ok()?;
     Some(dunce::simplified(&path).to_path_buf())
 }
 
 pub fn uri_of(path: &Path) -> Option<Url> {
+    if path.parent().is_some_and(|dir| dir.ends_with(SCRATCH_DIR)) {
+        let scratch = SCRATCH.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((uri, _)) = scratch.iter().find(|(_, known)| known == path) {
+            return Some(uri.clone());
+        }
+    }
     Url::from_file_path(path).ok()
 }
 

@@ -745,7 +745,16 @@ impl State {
     }
 
     pub fn open(&self, uri: Url, language: &str, version: i32, text: &str) {
-        let Some(path) = convert::path_of(&uri) else { return };
+        let path = match convert::path_of(&uri) {
+            Some(path) => path,
+            // A PHP buffer that is no file yet (`untitled:`): a path in the first
+            // project stands for it, so it sees that project's classes.
+            None if language == "php" => {
+                let dir = self.workspaces.read().first().map(|w| w.root.clone());
+                convert::scratch(&uri, &dir.unwrap_or_else(|| std::env::temp_dir().join("phoxite")))
+            }
+            None => return,
+        };
         let project = || path.ancestors().skip(1).find(|dir| dir.join("composer.json").is_file());
         let (none, known) = {
             let workspaces = self.workspaces.read();
@@ -810,6 +819,7 @@ impl State {
 
     pub fn close(&self, uri: &Url) {
         let Some(doc) = self.docs.write().remove(uri) else { return };
+        convert::forget_scratch(uri);
         if let Some((_, engine)) = self.workspace_of(&doc.path) {
             // Also drops a template's embedded PHP.
             engine.document_closed(doc.id);

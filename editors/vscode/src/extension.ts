@@ -189,6 +189,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
       { scheme: "file", language: "php" },
+      // A PHP buffer not saved yet.
+      { scheme: "untitled", language: "php" },
       { scheme: "file", language: "blade" },
       { scheme: "file", language: "twig" },
       // Environment keys and JSON translations: usages and rename.

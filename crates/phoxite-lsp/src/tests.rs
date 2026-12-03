@@ -2325,6 +2325,32 @@ fn a_project_inside_its_workspace_folder() {
     c.shutdown();
 }
 
+/// A PHP buffer that is no file yet (`untitled:`) is served like one of the project: its
+/// problems come under its own URI, and it completes the project's classes.
+#[test]
+fn an_untitled_php_buffer_is_served() {
+    let (_dir, root) = shop_project();
+    let mut c = Client::start(&root);
+    let uri = Url::parse("untitled:Untitled-1").unwrap();
+    let text = "<?php\n\nuse App\\Shop;\n\n$shop = new Shop();\n$shop->nope();\n$shop->\n";
+    c.notify::<n::DidOpenTextDocument>(json!({
+        "textDocument": { "uri": uri, "languageId": "php", "version": 1, "text": text }
+    }));
+    let problems = c.diagnostics(&uri, |found| found.iter().any(|problem| problem["code"] == "PhpUndefinedMethod"));
+    assert!(!problems.is_empty());
+    let offered = c.request_until::<r::Completion>(at(&uri, 6, 7), |v| v.to_string().contains("total"));
+    assert!(offered.to_string().contains("run"), "{offered}");
+    // Goto leaves the buffer for the file; a symbol of the buffer is found in the buffer.
+    let target = c.request::<r::GotoDefinition>(at(&uri, 4, 13));
+    assert!(target.to_string().contains("Shop.php"), "{target}");
+    let own = c.request::<r::GotoDefinition>(at(&uri, 5, 2));
+    assert!(own.to_string().contains("untitled:Untitled-1"), "{own}");
+    // Closed, its problems are taken back under the same URI.
+    c.notify::<n::DidCloseTextDocument>(json!({ "textDocument": { "uri": uri } }));
+    c.diagnostics(&uri, |found| found.is_empty());
+    c.shutdown();
+}
+
 /// Each folder of a workspace has the settings the client has for it, and a file of a
 /// Composer project that is none of the folders is read in its own project.
 #[test]
