@@ -583,11 +583,12 @@ impl Server {
             if change.typ == lsp::FileChangeType::DELETED { removed.push(path) } else { changed.push(path) }
         }
         // Settings files first: what changed with them is indexed by the new settings.
-        let roots: Vec<_> = self.state.workspaces.read().iter().map(|w| w.root.clone()).collect();
-        for root in roots {
-            let file = root.join(PROJECT_FILE);
-            if changed.iter().chain(&removed).any(|path| *path == file) {
-                self.state.project_file_changed(&root);
+        let projects: Vec<_> =
+            self.state.workspaces.read().iter().map(|w| (w.folder.clone(), w.root.clone())).collect();
+        for (folder, root) in projects {
+            let files = [folder.join(PROJECT_FILE), root.join(PROJECT_FILE)];
+            if changed.iter().chain(&removed).any(|path| files.contains(path)) {
+                self.state.project_file_changed(&folder);
             }
         }
         for w in self.state.workspaces.read().iter() {
@@ -839,9 +840,9 @@ fn execute_command(state: &State, p: lsp::ExecuteCommandParams) -> h::Result<Opt
     match p.command.as_str() {
         commands::RESCAN => {
             // The settings files too, for a client that doesn't watch them.
-            let roots: Vec<_> = state.workspaces.read().iter().map(|w| w.root.clone()).collect();
-            for root in roots {
-                state.project_file_changed(&root);
+            let folders: Vec<_> = state.workspaces.read().iter().map(|w| w.folder.clone()).collect();
+            for folder in folders {
+                state.project_file_changed(&folder);
             }
             for w in state.workspaces.read().iter() {
                 state.refresh_stub_filter(w);

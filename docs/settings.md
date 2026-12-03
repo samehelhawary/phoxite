@@ -17,6 +17,7 @@ are in [inspections.md](inspections.md).
 
 | Setting | Type | Default | What |
 | --- | --- | --- | --- |
+| `root` | string | `""` | The folder of the PHP project inside the workspace folder, e.g. `backend`. Empty: the workspace folder itself, or the one folder below it (one or two levels down) that has a `composer.json`, when the workspace folder has neither a `composer.json` nor a PHP file of its own. In `phoxite.json` it is read from the file at the top of the workspace folder. |
 | `phpVersion` | string | `""` | The PHP version the code is checked against, e.g. `8.3`. Empty: from `composer.json` (`config.platform.php`, else the lowest version `require.php` allows), else the latest. |
 | `includePaths` | array of string | `[]` | Folders and single files outside the project whose code is indexed too: absolute, `~/…`, or relative to the project (`../shared`, `../../config.php`). A folder is indexed whole, so name the file when one file is all you need. A `composer.json` at the top of such a folder is read for what it autoloads, and so is the one beside a Composer `vendor` folder. Read only in a workspace you trust. |
 | `stubs` | array of string | `[]` | Extra phpstorm-stubs sets (`redis`, `swoole`, `mongodb`…) on top of the defaults and the `ext-*` requirements of `composer.json`. |

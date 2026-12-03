@@ -2206,6 +2206,78 @@ fn the_client_is_told_which_folders_are_laravel_projects() {
     c.shutdown();
 }
 
+/// An application kept in a folder of the workspace folder (`backend/` beside the front
+/// end) is found there, and the client still knows it by the workspace folder; the
+/// `root` setting names another folder.
+#[test]
+fn a_project_inside_its_workspace_folder() {
+    use crate::laravel as l;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dunce::canonicalize(dir.path()).unwrap();
+    let backend = folder.join("backend");
+    std::fs::create_dir_all(&backend).unwrap();
+    copy_dir(&fixture("laravel-app"), &backend);
+    std::fs::create_dir_all(backend.join("vendor")).unwrap();
+    copy_dir(&fixture("laravel-stubs"), &backend.join("vendor"));
+    std::fs::create_dir_all(folder.join("frontend")).unwrap();
+    std::fs::write(folder.join("frontend/package.json"), "{}").unwrap();
+    let uri = Url::from_file_path(&folder).unwrap();
+
+    let mut c = Client::start(&folder);
+    let routes = c.call_until(l::ROUTES, json!({ "folder": uri }), |v| v.as_array().is_some_and(|a| !a.is_empty()));
+    assert!(routes.as_array().unwrap().iter().any(|route| route["name"] == "posts.index"), "{routes}");
+    // The client is told of the workspace folder, the one it knows.
+    let told = |c: &mut Client, laravel: bool| -> Value {
+        for _ in 0..400 {
+            let last = c.notifications.iter().rfind(|n| n.method == l::STATUS_CHANGED).map(|n| n.params.clone());
+            if let Some(last) = last.filter(|last| last["laravel"] == laravel) {
+                return last;
+            }
+            let _ = c.call(l::STATUS, json!({}));
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("the status never arrived");
+    };
+    assert_eq!(told(&mut c, true)["folders"], json!([uri]));
+    // What Composer installed there is the project's `vendor`, not its code.
+    let model = backend.join("app/Models/Post.php");
+    let post = c.open(&model, "php");
+    let (line, col) = find(&model, "extends Model", 9);
+    let target = c.call_until("textDocument/definition", at(&post, line, col), |v| !v.is_null());
+    assert!(target.to_string().contains("/backend/vendor/"), "{target}");
+
+    // The setting names a folder that is no Laravel project.
+    c.notify::<n::DidChangeConfiguration>(json!({ "settings": { "phoxite": { "root": "frontend" } } }));
+    assert_eq!(told(&mut c, false)["folders"], json!([]));
+    // The file at the top of the workspace folder says where it is, over the client.
+    std::fs::write(folder.join("phoxite.json"), r#"{ "root": "backend" }"#).unwrap();
+    c.notify::<n::DidChangeWatchedFiles>(json!({ "changes": [
+        { "uri": Url::from_file_path(folder.join("phoxite.json")).unwrap(), "type": 1 },
+    ] }));
+    assert_eq!(told(&mut c, true)["folders"], json!([uri]));
+    // A folder outside the workspace folder is refused, and said.
+    c.notify::<n::DidChangeConfiguration>(json!({ "settings": { "phoxite": {} } }));
+    std::fs::write(folder.join("phoxite.json"), r#"{ "root": "../elsewhere" }"#).unwrap();
+    c.notify::<n::DidChangeWatchedFiles>(json!({ "changes": [
+        { "uri": Url::from_file_path(folder.join("phoxite.json")).unwrap(), "type": 2 },
+    ] }));
+    c.call_until(l::STATUS, json!({}), |v| v["laravel"].is_boolean());
+    let said = |c: &Client| {
+        c.notifications
+            .iter()
+            .any(|n| n.method == "window/showMessage" && n.params["message"].to_string().contains("`root`"))
+    };
+    for _ in 0..200 {
+        if said(&c) {
+            break;
+        }
+        let _ = c.call(l::STATUS, json!({}));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(said(&c), "{:?}", c.notifications.iter().map(|n| &n.params).collect::<Vec<_>>());
+    c.shutdown();
+}
+
 /// The PHP version and the extensions come from `composer.json`: a change to it is
 /// followed without a restart.
 #[test]

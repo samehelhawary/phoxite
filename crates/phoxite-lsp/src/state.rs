@@ -23,7 +23,7 @@ use phoxite::stubs::StubFilter;
 
 use serde_json::Value;
 
-use crate::config::{PROJECT_FILE, Settings, read_project_file};
+use crate::config::{PROJECT_FILE, Settings, project_root, read_project_file};
 use crate::convert::{self, EditSupport};
 
 /// What a document is, which decides who answers for it.
@@ -181,13 +181,44 @@ pub fn prune_caches(cache_dir: &Path, kept: Duration) {
     }
 }
 
+/// Where a workspace folder's project is, and its settings file ([`State::locate`]).
+struct Located {
+    root: PathBuf,
+    /// The `root` setting that names it.
+    named: String,
+    /// The setting names no folder inside the workspace folder.
+    misplaced: bool,
+    file: Option<Value>,
+    file_in_root: bool,
+}
+
+impl Located {
+    /// The project's settings: the client's with the file over them. Where the root is
+    /// was settled before the file in it was read, so that file doesn't move it.
+    fn settings(&self, client: &Value, trusted: bool) -> (Settings, Vec<String>) {
+        let (mut settings, mut rejected) = Settings::layered(client, self.file.as_ref(), trusted);
+        settings.root = self.named.clone();
+        if self.misplaced {
+            rejected.push("root".to_owned());
+        }
+        (settings, rejected)
+    }
+}
+
 pub struct Workspace {
+    /// The workspace folder the client opened.
+    pub folder: PathBuf,
+    /// The folder of its PHP project: the workspace folder, or one inside it
+    /// ([`project_root`]). The engine runs there.
     pub root: PathBuf,
     pub engine: Arc<PhpEngine>,
     /// The client's settings with the project's settings file over them.
     pub settings: Arc<Settings>,
     /// The project's settings file as it was last read without an error.
     file: Option<Value>,
+    /// It is the one in `root`, the workspace folder having none: it can't say where
+    /// the root is.
+    file_in_root: bool,
     /// The settings left at their defaults: their value doesn't fit.
     rejected: Vec<String>,
 }
@@ -320,14 +351,18 @@ impl State {
         let _ = self.sender.send(Message::Notification(Notification::new(N::METHOD.to_owned(), params)));
     }
 
-    /// Starts an engine for `root` unless one runs for it.
-    pub fn add_workspace(&self, root: &Path) {
-        let root = dunce::simplified(root).to_path_buf();
-        if self.workspaces.read().iter().any(|w| w.root == root) {
+    /// Starts an engine for the project of workspace folder `folder` unless one runs
+    /// for it.
+    pub fn add_workspace(&self, folder: &Path) {
+        let folder = dunce::simplified(folder).to_path_buf();
+        if self.workspaces.read().iter().any(|w| w.folder == folder) {
             return;
         }
-        let file = self.project_file(&root, None);
-        let (settings, rejected) = Settings::layered(&self.client_settings.read().0, file.as_ref(), self.is_trusted());
+        let client = self.client_settings.read().0.clone();
+        let trusted = self.is_trusted();
+        let found = self.locate(&client, trusted, &folder, None);
+        let (settings, rejected) = found.settings(&client, trusted);
+        let Located { root, file, file_in_root, .. } = found;
         let php = settings.engine_config();
         let config = engine_config(&self.cache_dir, &root, &php);
         mark_cache_used(&config.cache_dir);
@@ -342,10 +377,12 @@ impl State {
                 engine.set_laravel_settings(php.laravel.clone());
                 tracing::info!("indexing {}", root.display());
                 let workspace = Workspace {
+                    folder,
                     root: root.clone(),
                     engine: engine.clone(),
                     settings: Arc::new(settings),
                     file,
+                    file_in_root,
                     rejected,
                 };
                 self.workspaces.write().push(workspace);
@@ -365,6 +402,18 @@ impl State {
         workspace.engine.set_stub_filter(StubFilter::from_config(&workspace.root, &php));
     }
 
+    /// Where the project of workspace folder `folder` is, and its settings file: the one
+    /// at the top of the workspace folder, which may name the root, else the one in the
+    /// root. `before` is the file as it was last read.
+    fn locate(&self, client: &Value, trusted: bool, folder: &Path, before: Option<Value>) -> Located {
+        let top = self.project_file(folder, before.clone());
+        let named = Settings::layered(client, top.as_ref(), trusted).0.root;
+        let (root, misplaced) = project_root(folder, &named);
+        let file_in_root = top.is_none() && root != folder;
+        let file = if file_in_root { self.project_file(&root, before) } else { top };
+        Located { root, named, misplaced, file, file_in_root }
+    }
+
     /// The settings file of the project at `root`. One that can't be read is
     /// told to the user, and `before` (what it held until now) stays.
     fn project_file(&self, root: &Path, before: Option<Value>) -> Option<Value> {
@@ -377,10 +426,10 @@ impl State {
         })
     }
 
-    /// The settings file of the project at `root` changed (or appeared, or
-    /// went): its settings are worked out again and passed to its engine.
-    pub fn project_file_changed(&self, root: &Path) {
-        if self.configure(Some(root), true) {
+    /// The settings file of the project of workspace folder `folder` changed (or
+    /// appeared, or went): its settings are worked out again and passed to its engine.
+    pub fn project_file_changed(&self, folder: &Path) {
+        if self.configure(Some(folder), true) {
             self.refresh_inlay_hints();
         }
         self.settings_rejected();
@@ -401,22 +450,35 @@ impl State {
         let _ = self.sender.send(Message::Request(request));
     }
 
-    /// Works out the settings of the workspace at `only` (of every one
+    /// Works out the settings of the workspace folder `only` (of every one
     /// without it) and passes them to its engine; `reread` reads its settings
     /// file again first. True when the inlay hints of one of them show
     /// differently now.
     fn configure(&self, only: Option<&Path>, reread: bool) -> bool {
         let trusted = self.is_trusted();
         let mut changed = Vec::new();
+        let mut moved = Vec::new();
         let mut hints = false;
         {
             let client = self.client_settings.read();
             let mut workspaces = self.workspaces.write();
-            for w in workspaces.iter_mut().filter(|w| only.is_none_or(|root| w.root == root)) {
-                if reread {
-                    w.file = self.project_file(&w.root, w.file.take());
+            for w in workspaces.iter_mut().filter(|w| only.is_none_or(|folder| w.folder == folder)) {
+                let found = if reread {
+                    self.locate(&client.0, trusted, &w.folder, w.file.take())
+                } else {
+                    let top = w.file.as_ref().filter(|_| !w.file_in_root);
+                    let named = Settings::layered(&client.0, top, trusted).0.root;
+                    let (root, misplaced) = project_root(&w.folder, &named);
+                    Located { root, named, misplaced, file: w.file.take(), file_in_root: w.file_in_root }
+                };
+                let (settings, rejected) = found.settings(&client.0, trusted);
+                w.file = found.file;
+                if found.root != w.root {
+                    // Its project is somewhere else now: another engine.
+                    moved.push(w.folder.clone());
+                    continue;
                 }
-                let (settings, rejected) = Settings::layered(&client.0, w.file.as_ref(), trusted);
+                w.file_in_root = found.file_in_root;
                 w.rejected = rejected;
                 if *w.settings != settings {
                     hints |= w.settings.inlay_hints != settings.inlay_hints;
@@ -437,7 +499,24 @@ impl State {
             // The severities the user chose are applied when problems are published.
             self.republish_below(&root);
         }
+        for folder in moved {
+            self.remove_workspace(&folder);
+            self.add_workspace(&folder);
+            self.reopen_documents(&folder);
+            hints = true;
+        }
         hints
+    }
+
+    /// Gives the engine of workspace folder `folder`, started just now, the PHP
+    /// documents open in it.
+    fn reopen_documents(&self, folder: &Path) {
+        let docs = self.docs.read();
+        for doc in docs.values().filter(|doc| doc.kind == Kind::Php && doc.path.starts_with(folder)) {
+            if let Some((_, engine)) = self.workspace_of(&doc.path) {
+                engine.document_opened(doc.id, &doc.path, doc.version.max(0) as u32, doc.text.as_str());
+            }
+        }
     }
 
     /// Publishes the problems of the files below `root` again.
@@ -454,16 +533,17 @@ impl State {
         let workspaces = self.workspaces.read();
         workspaces
             .iter()
-            .filter(|w| path.starts_with(&w.root))
-            .max_by_key(|w| w.root.components().count())
+            .filter(|w| path.starts_with(&w.folder))
+            .max_by_key(|w| w.folder.components().count())
             .or_else(|| workspaces.first())
             .map_or_else(|| Arc::new(self.settings.read().clone()), |w| w.settings.clone())
     }
 
-    pub fn remove_workspace(&self, root: &Path) {
-        let root = dunce::simplified(root).to_path_buf();
+    /// Stops the engine of workspace folder `folder`.
+    pub fn remove_workspace(&self, folder: &Path) {
+        let folder = dunce::simplified(folder).to_path_buf();
         let mut workspaces = self.workspaces.write();
-        if let Some(i) = workspaces.iter().position(|w| w.root == root) {
+        if let Some(i) = workspaces.iter().position(|w| w.folder == folder) {
             workspaces.remove(i).engine.shutdown();
         }
     }
@@ -542,13 +622,14 @@ impl State {
         }
     }
 
-    /// The workspace `path` belongs to (the innermost folder holding it).
+    /// The workspace `path` belongs to (the innermost folder holding it): the root
+    /// of its project, and its engine.
     pub fn workspace_of(&self, path: &Path) -> Option<(PathBuf, Arc<PhpEngine>)> {
         let workspaces = self.workspaces.read();
         workspaces
             .iter()
-            .filter(|w| path.starts_with(&w.root))
-            .max_by_key(|w| w.root.components().count())
+            .filter(|w| path.starts_with(&w.folder))
+            .max_by_key(|w| w.folder.components().count())
             .or_else(|| workspaces.first())
             .map(|w| (w.root.clone(), w.engine.clone()))
     }

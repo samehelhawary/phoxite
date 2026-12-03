@@ -202,7 +202,7 @@ pub fn folders(state: &State) -> Vec<Url> {
     workspaces
         .iter()
         .filter(|w| w.engine.laravel().is_some())
-        .filter_map(|w| Url::from_file_path(&w.root).ok())
+        .filter_map(|w| Url::from_file_path(&w.folder).ok())
         .collect()
 }
 

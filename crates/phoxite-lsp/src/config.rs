@@ -43,6 +43,10 @@ pub const DEFAULT_EXCLUDES: &[&str] = &["node_modules", ".git", "storage/framewo
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    /// The folder of the PHP project inside the workspace folder (`backend`); empty: the
+    /// workspace folder, or the one folder below it with a `composer.json` when it has
+    /// none itself ([`project_root`]).
+    pub root: String,
     pub php_version: String,
     pub include_paths: Vec<String>,
     pub stubs: Vec<String>,
@@ -286,6 +290,63 @@ fn project_settings(file: &Value, trusted: bool) -> Value {
     file
 }
 
+/// Folders a project isn't looked for in.
+const NOT_PROJECTS: [&str; 2] = ["vendor", "node_modules"];
+
+/// The folder of the PHP project of workspace folder `folder`, whose `root` setting is
+/// `setting`: the folder the setting names, when it is one inside the workspace folder
+/// (else the second value is true, and the workspace folder it is). Without the setting,
+/// the workspace folder, unless it has neither a `composer.json` nor a PHP file of its
+/// own and exactly one folder below it (one or two levels down) has a `composer.json`:
+/// an application kept in `backend/` beside its front end.
+pub fn project_root(folder: &Path, setting: &str) -> (PathBuf, bool) {
+    let setting = setting.trim();
+    if setting.is_empty() {
+        return (nested_project(folder).unwrap_or_else(|| folder.to_path_buf()), false);
+    }
+    let inside = dunce::canonicalize(folder).ok().zip(dunce::canonicalize(folder.join(setting)).ok()).and_then(
+        |(base, named)| named.is_dir().then(|| named.strip_prefix(&base).map(Path::to_path_buf).ok()).flatten(),
+    );
+    match inside {
+        Some(relative) => (folder.join(relative), false),
+        None => (folder.to_path_buf(), true),
+    }
+}
+
+fn nested_project(folder: &Path) -> Option<PathBuf> {
+    let folders = |dir: &Path| -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+                path.is_dir() && !name.starts_with('.') && !NOT_PROJECTS.contains(&name)
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let own_php = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| entry.path().is_file() && phoxite::project::is_php_path(&entry.path()));
+    if own_php || folder.join("composer.json").is_file() {
+        return None;
+    }
+    let mut projects = Vec::new();
+    for child in folders(folder) {
+        if child.join("composer.json").is_file() {
+            projects.push(child);
+        } else {
+            projects.extend(folders(&child).into_iter().filter(|dir| dir.join("composer.json").is_file()));
+        }
+    }
+    (projects.len() == 1).then(|| projects.remove(0))
+}
+
 /// Lays `over` over `base`: objects member by member, anything else whole.
 fn overlay(base: &mut Value, over: Value) {
     match (base, over) {
@@ -455,6 +516,51 @@ mod tests {
         assert_eq!(Settings::from_json(&json!("on")), (Settings::default(), vec![String::new()]));
         // An object where a text is expected is left out as a whole.
         assert_eq!(Settings::from_json(&json!({ "phpVersion": {} })), (Settings::default(), vec!["phpVersion".into()]));
+    }
+
+    #[test]
+    fn the_project_is_the_folder_named_or_the_one_folder_with_a_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = dunce::canonicalize(tmp.path()).unwrap();
+        let make = |path: &str| {
+            let file = folder.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "{}").unwrap();
+        };
+        // Nothing says: the workspace folder.
+        assert_eq!(project_root(&folder, ""), (folder.clone(), false));
+        // One project below it, not counting what a package manager installed.
+        make("backend/composer.json");
+        make("backend/vendor/acme/tool/composer.json");
+        make("frontend/node_modules/x/composer.json");
+        make("frontend/package.json");
+        assert_eq!(project_root(&folder, ""), (folder.join("backend"), false));
+        // Two levels down too.
+        std::fs::rename(folder.join("backend"), folder.join("api")).unwrap();
+        std::fs::create_dir_all(folder.join("apps")).unwrap();
+        std::fs::rename(folder.join("api"), folder.join("apps/api")).unwrap();
+        assert_eq!(project_root(&folder, ""), (folder.join("apps/api"), false));
+        // Two projects: neither is chosen.
+        make("apps/admin/composer.json");
+        assert_eq!(project_root(&folder, ""), (folder.clone(), false));
+        // The setting names one, with or without `./` and a trailing slash.
+        assert_eq!(project_root(&folder, "apps/admin"), (folder.join("apps/admin"), false));
+        assert_eq!(project_root(&folder, "./apps/api/"), (folder.join("apps/api"), false));
+        // Not a folder, or not inside the workspace folder: the workspace folder, and said.
+        assert_eq!(project_root(&folder, "apps/nope"), (folder.clone(), true));
+        assert_eq!(project_root(&folder, ".."), (folder.clone(), true));
+        // A project of its own is never looked below.
+        make("composer.json");
+        assert_eq!(project_root(&folder, ""), (folder.clone(), false));
+        std::fs::remove_file(folder.join("composer.json")).unwrap();
+        std::fs::remove_dir_all(folder.join("apps/admin")).unwrap();
+        std::fs::write(
+            folder.join("index.php"),
+            "<?php
+",
+        )
+        .unwrap();
+        assert_eq!(project_root(&folder, ""), (folder.clone(), false));
     }
 
     #[test]

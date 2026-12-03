@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
+    "root": {
+      "description": "The folder of the PHP project inside the workspace folder, e.g. `backend`. Empty: the workspace folder itself, or the one folder below it (one or two levels down) that has a `composer.json`, when the workspace folder has neither a `composer.json` nor a PHP file of its own. In `phoxite.json` it is read from the file at the top of the workspace folder.",
+      "type": "string",
+      "default": ""
+    },
     "phpVersion": {
       "description": "The PHP version the code is checked against, e.g. `8.3`. Empty: from `composer.json` (`config.platform.php`, else the lowest version `require.php` allows), else the latest.",
       "type": "string",
