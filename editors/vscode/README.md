@@ -96,6 +96,15 @@ The commands below are in the Command Palette under **Laravel** once a Laravel p
   **Run Last Artisan Command** repeats the last one with its arguments. Commands run
   as `phoxite.laravel.artisanCommand` says (`php artisan` by default); in a project set
   up for Laravel Sail the extension asks once whether to run them through Sail.
+- **Generate Model Annotations…** (and **… for All Models**; also **Generate model
+  annotations** in the lightbulb of a model class) writes `@property` for the model's
+  columns, with their casts, and `@property-read` for its accessors and relations into
+  the docblock of the class. Phoxite doesn't need them; PHPStan, Psalm and other tools
+  do. Run again, it replaces the tags it writes and keeps the rest of the docblock. The
+  application isn't booted: the types come from the migrations (or the database of
+  `phoxite.laravel.database`) and the model's code.
+- **Show Laravel Log** opens an output channel that follows the newest file of the
+  project's `storage/logs`.
 - **Create translation key…** (the lightbulb on a translation key some locale lacks) asks
   which locales get the key and their texts.
 - **Edit Generator Template…** opens the project's copy of a generator's template
@@ -544,10 +553,13 @@ index, so it works in any folder.
 
 | Setting | |
 | --- | --- |
+| `phoxite.root` | The folder of the PHP project inside the workspace folder (`backend`). Empty: the workspace folder, or the one folder below it with a `composer.json` when it has none itself. |
 | `phoxite.phpVersion` | The PHP version; empty: from `composer.json`. |
 | `phoxite.includePaths` | Folders and single files outside the project to index (`../shared`, `../../config.php`). |
 | `phoxite.stubs` | Extra extension stubs (`redis`, `swoole`…). |
 | `phoxite.exclude` | Globs left out of the index. |
+| `phoxite.useFilesExclude` | Also leave out what `files.exclude` hides (on by default). |
+| `phoxite.inlayHints.*` | Which inlay hints show: `parameterNames`, `types`, and how array shapes read. **Phoxite: Toggle Inlay Hints** turns both kinds off and on. |
 | `phoxite.inspections` | Per-inspection `enabled`, `strict` and `severity`, by the ids [the inspection reference](https://github.com/samehelhawary/phoxite/blob/main/docs/inspections.md) lists. A few are off until enabled here, as what they look for may be defined outside the project: `PhpUndefinedHook`, `PhpUndefinedCodeIgniterEvent`, `PhpUnknownCodeIgniterTable`, `PhpUnknownCodeIgniterColumn`. |
 | `phoxite.frameworks` | Each framework's support: `auto` (detected), `enabled` or `disabled`. Laravel, Symfony, WordPress, Drupal, CodeIgniter, Yii, CakePHP, Laminas, Magento and Joomla have support today. |
 | `phoxite.laravel.*` | Detection, route hints, modules, Inertia page folders. |
@@ -561,7 +573,7 @@ index, so it works in any folder.
 | `phoxite.analyzers.nodePath` | The Node.js that runs the project's Prettier; empty: `node` on `PATH`. |
 | `phoxite.analyzers.onSave` | Run the project's PHPStan and Psalm on each saved PHP file. |
 | `phoxite.analyzers.phpPath` | The PHP interpreter that runs them; empty: `php` on `PATH`. |
-| `phoxite.server.path` | Use another `phoxite-lsp` binary (`~` and a path relative to the workspace folder work). |
+| `phoxite.server.path` | Use another `phoxite-lsp` binary (`~` and a path relative to a workspace folder work). Empty: the bundled one, else the one on `PATH`. |
 | `phoxite.server.logLevel` | How much the server writes to its log. |
 | `phoxite.trace.server` | Log what the extension and the server say to each other. |
 | `phoxite.warnAboutOtherServers` | Warn about extensions that answer the same requests. |
@@ -572,9 +584,24 @@ with completion and validation as you type. What it sets wins over the settings 
 for everyone who opens the project, in any editor. It can't set `analyzers.*` or
 `laravel.database`, and `includePaths` is read from it only in a trusted workspace.
 
+A file the editor opens as PHP through `files.associations` (`"*.tpl": "php"`) is
+indexed like a `.php` file. A PHP file not saved yet (an untitled one) is served too,
+with the classes of the first project.
+
+## A project in a subfolder
+
+When the PHP project is not at the top of the opened folder (`backend/` beside
+`frontend/`), Phoxite finds it on its own if the folder has no `composer.json` and no PHP
+file at its top and exactly one folder with a `composer.json` one or two levels down.
+Otherwise name it: `"phoxite.root": "backend"`, or `{ "root": "backend" }` in a
+`phoxite.json` at the top of the opened folder. For several PHP projects in one
+repository, add each as a workspace folder.
+
 ## Several projects in one workspace
 
-In a multi-root workspace each Laravel folder is its own project. A command is about the
+In a multi-root workspace each folder is its own project, with its own settings: what a
+folder's `.vscode/settings.json` sets is used for that folder. Each Laravel folder is its
+own Laravel project. A command is about the
 project of the active editor (the first Laravel project when the editor is elsewhere);
 a model view or a form stays with the project it was opened for. The routes view lists
 the routes under their project, and Run Task offers each project's Artisan commands.
@@ -589,7 +616,8 @@ Command Palette under **Phoxite**.
 
 - **Nothing completes, or "the language server is not running".** Open the log (**Show
   the Server Log**): it says why the server didn't start. If `phoxite.server.path` is
-  set, it has to name a `phoxite-lsp` that exists; empty uses the bundled one.
+  set, it has to name a `phoxite-lsp` that exists; empty uses the bundled one, and a
+  package without a server for your platform uses the `phoxite-lsp` on `PATH`.
 - **A class or a route that exists is reported missing.** **Index the Project Again**
   reads every file anew. Code outside the workspace folder is found through
   `phoxite.includePaths`, which takes folders and single files: each folder is indexed whole, and when it has a `composer.json`

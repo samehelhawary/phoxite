@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+- **A project inside its workspace folder.** An application kept in `backend/` beside its
+  front end had no autoloading and no Laravel support: `composer.json`, `vendor/` and
+  `artisan` were only read at the top of the folder. The new `root` setting names the
+  project's folder; without it, a workspace folder with no `composer.json` and no PHP file
+  of its own, and exactly one folder with a `composer.json` one or two levels down, has
+  its project there.
+- **Settings per workspace folder.** In a workspace of several folders each folder's own
+  settings are used: the server asks the client for them (`workspace/configuration` with
+  the folder as scope) when the client answers that. A file of a Composer project that is
+  none of the open folders is read in its own project, not as a stray file of the first.
+- **Untitled PHP buffers** are served: completion, hover and problems in a PHP file not
+  saved yet, with the classes of the first project.
+- **VS Code: `files.exclude` and `files.associations` are followed.** What the editor
+  hides is left out of the index, besides `phoxite.exclude`
+  (`phoxite.useFilesExclude` turns that off), and an extension the editor opens as PHP
+  (`"*.tpl": "php"`) is indexed and watched. An association taken away is followed from
+  the next start of the server.
+- **Each kind of inlay hint has its setting:** `inlayHints.parameterNames` and
+  `inlayHints.types`, both on by default. VS Code: **Phoxite: Toggle Inlay Hints**.
+- **Laravel: Generate model annotations.** An action of an Eloquent model class (and, in
+  VS Code, **Laravel: Generate Model Annotations…** for one model or all) writes
+  `@property` for each column with its cast applied and `@property-read` for each
+  accessor and relation into the docblock of the class, for PHPStan, Psalm and other
+  tools. Run again, it replaces the tags it writes and keeps every other line. Nothing of
+  the application runs. Other editors: the request `phoxite/laravel/modelAnnotations`.
+- **VS Code: Show Laravel Log** opens an output channel that follows the newest file of
+  `storage/logs`.
+- **VS Code: a `phoxite-lsp` on `PATH` is started** when the package has no server for
+  the platform and `phoxite.server.path` is empty. The status says when the server that
+  runs is not the package's own. A relative `phoxite.server.path` is taken in the
+  workspace folder that has the file.
+
 ## 0.15.0 — 2026-12-03
 
 - **Array functions keep the types of their elements.** A closure passed to `array_map`,

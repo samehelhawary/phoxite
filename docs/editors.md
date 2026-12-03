@@ -34,6 +34,26 @@ again when it changes (the README says which keys it may not set). A client that
 files for the server reports its changes like those of any other file; without one, run
 `phoxite.server.rescan` or restart the server after editing it.
 
+A client that answers `workspace/configuration` (it says so in its capabilities) is asked
+for the settings of each workspace folder, with the folder as `scopeUri` and `phoxite` as
+`section`: at the start, when a folder is added and after `workspace/didChangeConfiguration`.
+An answer that is an object is that folder's settings; any other answer leaves the folder
+with the settings sent for everything.
+
+The project of a workspace folder may be inside it: the `root` setting names its folder
+(`backend`). A `phoxite.json` at the top of the workspace folder may set it; the one in
+the root holds the rest. The custom requests and notifications still name the project by
+its workspace folder.
+
+Two settings are for an editor's extension to send, under `editor`, and are never read
+from `phoxite.json`: `editor.exclude` (globs relative to the workspace folder that add to
+`exclude`; VS Code's `files.exclude`) and `editor.phpExtensions` (extensions read as PHP
+besides the built-in ones; VS Code's `files.associations`). Extensions are added for the
+life of the server.
+
+A document that is no file (`untitled:`) with the language id `php` is served as a new
+file of the first project; what the server says about it carries its own URI.
+
 `phoxite-lsp check` inspects a project without an editor and prints its problems; see
 the README.
 
