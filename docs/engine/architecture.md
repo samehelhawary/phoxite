@@ -258,6 +258,10 @@ refused, since what goto finds there is the class it stands for.
   `cargo nextest run -p phoxite` or `cargo test -p phoxite`.
 - `crates/phoxite-lsp/src/tests.rs` runs the server end to end over an
   in-memory connection, on the fixtures.
+- `crates/phoxite/tests/type_inference.rs` runs the cases of `fixtures/php-types`:
+  one file per case of type inference (generics, closure parameters, shapes,
+  PHPStan's types, narrowing), with a caret before a member only the expected
+  class has. A new case is a new file there.
 - The corpus tests (`crates/phoxite/tests/`, ignored) run on pinned releases of
   laravel/framework, symfony and WordPress, which `scripts/php-corpus.sh` clones
   into `../php-corpus`; `scripts/laravel-apps.sh` adds two real Laravel
