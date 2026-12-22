@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.4 — 2026-12-22
 
 - **Starting in VS Code scans the project once, not twice.** VS Code sends the `phoxite`
   settings on their own right after the start, without the `files.exclude` the extension
